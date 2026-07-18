@@ -1,0 +1,124 @@
+---
+name: place-location-beacons
+description: "Plan UWB or Bluetooth positioning beacons locally from confidential DWG/DXF drawings with or without PDF/color-region references, support single-type or disjoint zone-assigned mixed deployment, create constrained network links and Chinese statistics on dedicated CAD layers, and deliver audited DWG/DXF files. Use for indoor, room, equipment-area, open-area, or industrial beacon layout, quantity estimation, private offline CAD processing, drawing-scale registration, manual zone annotation, and full-coverage grid deployment."
+---
+
+# Place Location Beacons
+
+Create an auditable beacon-layout drawing without modifying the source drawing. Process project artifacts locally only. Treat the result as an engineering draft that requires a final site review for mounting feasibility and radio line of sight.
+
+## Mandatory intake gate
+
+Read [references/intake-and-local-processing.md](references/intake-and-local-processing.md) before opening or calculating a new project.
+
+At the first project turn, stop and obtain explicit user confirmation of:
+
+1. Deployment mode: one technology for the whole project, or a zone assignment such as blue low-risk areas=`BL` and red/orange/yellow areas=`UWB`.
+2. The maximum spacing for every technology that will be used.
+3. The exact color, room, or polygon assignment for every technology in a mixed project.
+4. When no risk-color reference exists, whether to use user-drawn closed deployment boundaries or spend roughly two hours on local automatic room/equipment/open-area interpretation.
+
+Present 30 m for UWB and 7 m for Bluetooth only as common starting values. Never silently accept them as project settings. If the user already supplied a complete assignment and spacing values, repeat them and ask for confirmation before calculation.
+
+Determine drawing scale from local CAD units and verified dimensions. If scale cannot be established reliably, ask the user to confirm the CAD-unit-to-metre relation. Never guess from coordinate size, drawing extents, or a weak PDF registration.
+
+When the user provides only DWG/DXF, read [references/manual-zone-annotation.md](references/manual-zone-annotation.md). Ask how rooms, equipment areas, and open areas map to UWB, BL, or exclusion. Recommend manual closed-polyline annotation because local automatic interpretation commonly takes about two hours and still requires user review. Do not start the long automatic path until the user explicitly chooses it.
+
+## Hard constraints
+
+Read [references/deployment-rules.md](references/deployment-rules.md) before planning.
+
+- Assign exactly one user-confirmed beacon type to each room or continuous zone. A project may contain both `UWB` and `BL` only when their assigned zones are disjoint. Never mix both inside one room or zone.
+- Use only the user-confirmed maximum spacing for each active type. Shorter is allowed; longer is not.
+- Keep ordinary interior grid intervals as close as practical to the selected maximum. Shorten intervals only for perimeter closure, corners, narrow parts, or exclusion avoidance; never apply a global safety factor that densifies the whole plan.
+- Give every retained beacon 2–4 links. Do not connect through walls, toilets, or large blocking equipment.
+- Connect only same-row or same-column nearest neighbours in the default grid. Diagonal links and X-shaped crossings are forbidden; never use them merely to satisfy the 2-link minimum.
+- Never create an isolated three-point triangle or another crowded mini-cluster for automatic coverage repair. Repair an edge deficiency by adding or moving an aligned grid row/column, then validate again.
+- Exclude toilets and every reference color or region the user excludes.
+- Never use a whole-component bounding rectangle when it would enter an excluded colour or room. Build the envelope from complete orthogonal cells that follow the selected mask; reject every cell whose beacon symbol safety area or any side touches an exclusion.
+- Refine an exclusion-touching cell locally, at most once by default. Do not recursively halve it into dense 7.5 m or 3.75 m clusters; leave an exclusion gap and rely on the surrounding valid grid when coverage still passes.
+- Fully enclose and cover every selected room/region, including its perimeter, corners, narrow parts, and small appendages. Each continuous region must have a complete closed outer beacon ring; the planner must not remove any outermost row or column. Add beacons whenever coverage is uncertain; never reduce the covered area to reduce quantity.
+- Use Simplified Chinese for user-facing drawing text, preview labels, summaries, counts, audit reports, JSON fields, and delivery notes. Internal skill documentation and code may remain in English. Keep necessary technical identifiers such as `UWB`, `BL`, DWG/DXF, and fixed layer names unchanged.
+- Keep beacon symbols, network links, and statistics on separate layers in the same DWG/DXF.
+- Keep DWG, DXF, PDF, images, previews, JSON, and temporary exports on the local machine. Never upload them to cloud services, online converters, external APIs, remote MCP servers, or hosted notebooks.
+
+## Workflow
+
+1. Confirm single-type or zone-assigned deployment, every active type's maximum spacing, and the zone mapping. Do not inspect or calculate before confirmation.
+2. Run `scripts/preflight_local.py` and keep every operation offline. If no local DWG reader exists, request a locally exported ASCII DXF; never use an online converter.
+3. Preserve the original DWG/DXF. Work on a copied output file.
+4. Inspect units, model-space extents, dimensions, text, rooms, walls, obstacles, and toilet labels. Treat unitless or conflicting scale as unresolved and ask the user to confirm it.
+5. Render the reference PDF locally and visually inspect it. Identify selected deployment colors/regions and remove legends, title blocks, and explanatory graphics from the mask.
+   When no reference exists, obtain the user's room/equipment/open-area deployment mapping and prefer the manual annotation layers defined in `references/manual-zone-annotation.md`.
+6. Register the reference page to CAD coordinates with at least six spatially distributed inliers from four distinct labels. Validate the model against a known dimension such as a 6–7 m road. Reject weak or visually inconsistent registration.
+7. Validate the confirmed assignment with `scripts/validate_project_config.py`. For a mixed project, run `scripts/plan_reference_mask.py --allow-mixed-project` once per disjoint assignment, using explicit `--beacon`, `--spacing-mm`, `--cad-unit-mm`, and `--colors`.
+8. Merge mixed-project previews and summaries with `scripts/merge_beacon_plans.py`, then verify that no color, room, point, symbol area, or link belongs to both technologies.
+9. Review each continuous region for toilets, walls, and large equipment. Split or remove points/links that cross blockers. Re-run validation after edits.
+10. Send the preview and statistics to the user. Wait for approval before writing CAD entities.
+11. Load `scripts/place_beacons.lsp`, then load each generated data file and run `(ibl:place)`. Mixed mode preserves the other technology on its own layers and writes type-specific statistics layers. After all requested technologies have been placed and audited, write a new deliverable with `(ibl:save-copy "D:/path/project_已标注.dwg")`; do not overwrite the source drawing or save between mixed-mode passes.
+12. Run `scripts/audit_beacons.lsp` on both the DWG and exported DXF. Compare UWB, BL, link, and statistics counts with the combined planner JSON.
+13. Open/render the final result locally for visual QA. Deliver the DWG, DXF, preview, and quantity summary.
+
+## Planner example
+
+```powershell
+python scripts/plan_reference_mask.py `
+  --image reference.png `
+  --registration registration.json `
+  --beacon UWB `
+  --spacing-mm 30000 `
+  --cad-unit-mm 1000 `
+  --colors red,orange,yellow `
+  --out-lisp beacon-data.lsp `
+  --out-json beacon-summary.json `
+  --preview beacon-preview.png
+```
+
+The registration JSON uses this transform from PDF pixels/points `(x,y)` to CAD coordinates:
+
+```text
+X = cr*x + ci*y + tr
+Y = ci*x - cr*y + ti
+```
+
+## Standard layers
+
+- `LOC_UWB_BEACON`: UWB circles and centered `UWB` text
+- `LOC_UWB_LINK`: UWB network lines
+- `LOC_BL_BEACON`: Bluetooth circles and centered `BL` text
+- `LOC_BL_LINK`: Bluetooth network lines
+- `LOC_BEACON_STATS`: framed deployment summary with total/per-region counts, links, spacing, reference, and included/excluded colors
+- `LOC_UWB_STATS` and `LOC_BL_STATS`: type-specific summary layers used only for a confirmed mixed project
+
+Do not explode or merge these layers into the base drawing.
+
+## Validation checklist
+
+- User explicitly confirmed single or mixed deployment mode, zone assignment, and maximum spacing for every active type before calculation.
+- CAD units and drawing scale are verified; unresolved scale was confirmed by the user.
+- Registration has at least six spatially distributed inliers from four distinct labels and passes a known-dimension visual check.
+- Planner maximum link distance is at or below the selected limit.
+- The median/interior link distance is close to the selected maximum on sufficiently large regions; visibly dense bands exist only where a documented edge or exclusion requires them.
+- Selected-room/region coverage is 100%; no boundary, corner, narrow strip, or small appendage is omitted. Every continuous region has a verified closed perimeter ring. When in doubt, add points.
+- Minimum/maximum node degree is 2/4.
+- Diagonal-link count and non-node crossing count are both zero; there is no isolated automatic mini-cluster.
+- Single-type projects contain no opposite-type entities. Mixed projects contain both types only on disjoint confirmed zones, with zero overlap or cross-type links.
+- CAD circle count and label count both equal the planner count.
+- CAD link count equals the planner link count.
+- The preview and CAD summary panels show matching total and per-region counts.
+- Excluded colors/rooms contain no points.
+- No beacon symbol safety area and no link intersects an excluded colour/room; both exclusion counts are zero.
+- DWG and DXF audit results match.
+- Preview and final CAD layers pass visual inspection.
+- No project or derived artifact left the local machine.
+
+## Included scripts
+
+- `scripts/plan_reference_mask.py`: extracts selected color regions, plans a conservative full-coverage orthogonal grid with closed perimeter rings, validates coverage/connectivity, and creates LISP data, JSON, and a Simplified-Chinese preview.
+- `scripts/validate_project_config.py`: validates user-confirmed single or zone-assigned beacon modes and rejects duplicate zone ownership.
+- `scripts/merge_beacon_plans.py`: combines disjoint UWB and BL planner outputs into one mixed-project preview and Chinese summary.
+- `scripts/preflight_local.py`: checks local CAD/PDF/DXF capabilities and reports an offline fallback without transmitting project data.
+- `scripts/export_dwg_texts.lsp`: exports local CAD text landmarks for PDF-to-CAD registration.
+- `scripts/place_beacons.lsp`: creates/replaces the dedicated beacon, link, and statistics layers.
+- `scripts/audit_beacons.lsp`: counts final layer entities and records statistics text.
+- `scripts/register_pdf_to_dwg.py`: estimates a PDF-to-DWG similarity transform from matching text landmarks.
