@@ -1,5 +1,7 @@
 # Place Location Beacons / 定位信标布点
 
+![Skill preview](images/skill-preview.png)
+
 [中文说明](#中文说明) · [English](#english)
 
 一个面向 Codex 的本地离线 Skill，用于根据 DWG/DXF 图纸以及可选的风险四色图，为室内、装置区、设备区和空旷区规划 UWB 或蓝牙定位信标，并生成分层、可审计的 DWG/DXF 交付文件。
@@ -212,6 +214,17 @@ Exclude toilets. Generate a preview and quantity summary before writing the DWG.
 7. Reopen and audit beacon, label, link, and statistics counts.
 
 The output is an engineering layout draft. Verify mounting feasibility, equipment obstruction, walls, and radio line of sight before field installation.
+
+## Troubleshooting / 故障排查
+
+If the runtime raises an `UnknownError` with a message like `Type validation failed` and the payload contains a `billing.summary` object, treat it as an upstream agent/runtime schema mismatch rather than a problem in the local beacon-planning scripts.
+
+This repository only processes DWG/DXF/PDF/image files locally and does not call any billing endpoint. When this happens:
+
+1. Retry the request in a fresh agent turn.
+2. Use a supported chat/completions-capable model and ensure the agent runtime is current.
+3. If the error persists, switch to a different model or restart the agent session.
+4. Keep all project artifacts local; do not upload DWG/DXF/PDF to online converters or remote notebooks.
 
 ## Repository structure / 仓库结构
 

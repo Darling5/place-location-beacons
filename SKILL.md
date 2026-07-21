@@ -7,6 +7,8 @@ description: "Plan UWB or Bluetooth positioning beacons locally from confidentia
 
 Create an auditable beacon-layout drawing without modifying the source drawing. Process project artifacts locally only. Treat the result as an engineering draft that requires a final site review for mounting feasibility and radio line of sight.
 
+If the runtime throws an `UnknownError` with `Type validation failed` and a `billing.summary` payload, treat it as an upstream agent/runtime schema issue rather than a local CAD or planning failure. Retry in a fresh turn or switch to a different compatible model/runtime; do not route project files through remote converters or hosted notebooks.
+
 ## Mandatory intake gate
 
 Read [references/intake-and-local-processing.md](references/intake-and-local-processing.md) before opening or calculating a new project.
