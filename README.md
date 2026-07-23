@@ -4,7 +4,7 @@
 
 [中文说明](#中文说明) · [English](#english)
 
-一个面向 Codex 的本地离线 Skill，用于根据 DWG/DXF 图纸以及可选的风险四色图，为室内、装置区、设备区和空旷区规划 UWB 或蓝牙定位信标，并生成分层、可审计的 DWG/DXF 交付文件。
+一个面向 大模型（实测GPT5.5、GLM5.2效果可用，其他大模型请自测）的本地离线 Skill，用于根据 DWG/DXF 图纸以及可选的风险四色图，为室内、装置区、设备区和空旷区规划 UWB 或蓝牙定位信标，并生成分层、可审计的 DWG/DXF 交付文件。
 
 An offline-first Codex skill for planning UWB or Bluetooth positioning beacons from DWG/DXF drawings and optional risk-color references. It produces layered, auditable DWG/DXF deliverables for rooms, industrial units, equipment areas, and open spaces.
 
