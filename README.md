@@ -120,6 +120,10 @@ python scripts/preflight_local.py
 
 最终结果属于工程布置草案，现场安装前仍需复核墙体、设备遮挡、安装条件和无线视距。
 
+### 实战经验
+
+一份燃煤电厂总平面图的 UWB+蓝牙混合部署复盘：信标不穿墙与房间 4 锚点规则、总平面图房间识别管线（闭合多边形初筛 + 放大渲染目视确认）、排除色符号安全区膨胀、R2018 DXF 导出、ezdxf 直写交付等踩坑记录，见 [`references/field-notes-coal-plant-2026-09.md`](references/field-notes-coal-plant-2026-09.md)。
+
 ## English
 
 ### Features
@@ -215,6 +219,10 @@ Exclude toilets. Generate a preview and quantity summary before writing the DWG.
 
 The output is an engineering layout draft. Verify mounting feasibility, equipment obstruction, walls, and radio line of sight before field installation.
 
+### Field notes
+
+A post-mortem of a coal-fired power plant general-layout deployment: no-wall-penetration and four-anchors-per-room rules, room detection on general layout drawings (closed-polygon prefilter plus zoomed-render visual confirmation), exclusion-color symbol-safety dilation, R2018 DXF export, and writing deliverables directly with ezdxf. See [`references/field-notes-coal-plant-2026-09.md`](references/field-notes-coal-plant-2026-09.md).
+
 ## Troubleshooting / 故障排查
 
 If the runtime raises an `UnknownError` with a message like `Type validation failed` and the payload contains a `billing.summary` object, treat it as an upstream agent/runtime schema mismatch rather than a problem in the local beacon-planning scripts.
@@ -234,6 +242,7 @@ place-location-beacons/
 ├── agents/openai.yaml
 ├── references/
 │   ├── deployment-rules.md
+│   ├── field-notes-coal-plant-2026-09.md
 │   ├── intake-and-local-processing.md
 │   └── manual-zone-annotation.md
 ├── scripts/
