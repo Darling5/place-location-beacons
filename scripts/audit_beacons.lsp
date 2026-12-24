@@ -1,10 +1,10 @@
 (defun ibl:ss-count (filter / ss)
-  (setq ss (ssget "_X" filter))
+  (setq ss (ssget "_X" (cons (cons 410 (getvar "CTAB")) filter)))
   (if ss (sslength ss) 0)
 )
 
 (defun ibl:first-text (layer / ss entity value)
-  (setq ss (ssget "_X" (list '(0 . "TEXT") (cons 8 layer))))
+  (setq ss (ssget "_X" (list '(0 . "TEXT") (cons 8 layer) (cons 410 (getvar "CTAB")))))
   (if ss
     (progn
       (setq entity (entget (ssname ss 0)))
@@ -14,7 +14,7 @@
 )
 
 (defun ibl:all-text (layer / ss index entity value)
-  (setq ss (ssget "_X" (list '(0 . "TEXT") (cons 8 layer))))
+  (setq ss (ssget "_X" (list '(0 . "TEXT") (cons 8 layer) (cons 410 (getvar "CTAB")))))
   (setq value "")
   (if ss
     (progn

@@ -80,7 +80,7 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 git clone https://github.com/Darling5/place-location-beacons.git "$env:USERPROFILE\.codex\skills\place-location-beacons"
 ```
 
-安装本地 Python 依赖：
+更新后重新安装 Python 依赖（网格验收增加 SciPy）。实测道路、路口和分层点位使用[实测入口及样例](references/bluetooth.md#实测入口)。请勿用原始候选数量代替待核路段的安装数量。
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -249,6 +249,8 @@ place-location-beacons/
 │   ├── intake-and-local-processing.md
 │   └── manual-zone-annotation.md
 ├── scripts/
+│   ├── plan_bluetooth.py
+│   ├── outputs.py
 │   ├── bluetooth.py
 │   ├── render_preview.py
 │   ├── audit_beacons.lsp

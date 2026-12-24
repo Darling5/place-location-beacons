@@ -11,6 +11,14 @@ If the runtime throws an `UnknownError` with `Type validation failed` and a `bil
 
 ## Bluetooth and preview defaults
 
+For surveyed BL plans use [the measured workflow](references/bluetooth.md) and
+`scripts/plan_bluetooth.py`. Do not count raw `road_runs` candidates or treat a pending segment as a zero requirement.
+Supply real corner and stair references. Keep floor maps separate. Recompute distances from endpoints.
+Remove legends explicitly with `--exclude-rect` for grids. Never assume a fixed legend location.
+Install the current requirements including SciPy before grid planning. Regenerate LISP data with this release.
+Place one complete grid plan per technology per model-space drawing copy. Keep different floor maps in separate copies.
+
+
 For **every** BL assignment read [the six Bluetooth rules and fixed output template](references/bluetooth.md) before planning. Use **8–10 m** unless the user specifies a different interval. Measure road widths, alternate below 10 m, cover both sides from 10 m, check junctions, mounting and floor transitions. Check 1–2 corner sites below 10 m and all four from 10 m at crossings, T junctions, turns and exits. Use the site overview for roads and separate floors for each unit including floor one. These rules take precedence over older examples and generic grid rules. A count of existing symbols or a restyle must preserve the supplied placements.
 
 Use [the Bluetooth reference](images/bluetooth-preview.png) and `scripts/render_preview.py` for both clean and numbered views. Keep the same white plan, blue circles, green guides, purple switch rings, lower-right legend and three-column footer. Do not invent project colors or a new dashboard.

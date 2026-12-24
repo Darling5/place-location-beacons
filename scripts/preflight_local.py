@@ -63,7 +63,7 @@ def main() -> int:
         actions.append("安装本地ezdxf，或在内网CAD软件中处理该DXF")
 
     if reference_ext == ".pdf":
-        missing = [name for name in ("pdfplumber", "PIL", "numpy") if not module_available(name)]
+        missing = [name for name in ("pdfplumber", "PIL", "numpy", "scipy") if not module_available(name)]
         if not pdftoppm:
             missing.append("pdftoppm")
         if missing:
@@ -80,6 +80,7 @@ def main() -> int:
         "PDF渲染器_pdftoppm": pdftoppm,
         "Python依赖": {
             "numpy": module_available("numpy"),
+            "scipy": module_available("scipy"),
             "Pillow": module_available("PIL"),
             "pdfplumber": module_available("pdfplumber"),
         },

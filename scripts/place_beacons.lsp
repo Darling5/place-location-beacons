@@ -12,7 +12,7 @@
 )
 
 (defun ibl:delete-on-layer (layer / ss i)
-  (setq ss (ssget "_X" (list (cons 8 layer))))
+  (setq ss (ssget "_X" (list (cons 8 layer) (cons 410 (getvar "CTAB")))))
   (if ss
     (progn
       (setq i 0)
@@ -22,7 +22,7 @@
 )
 
 (defun ibl:has-layer-entities (layer)
-  (not (null (ssget "_X" (list (cons 8 layer)))))
+  (not (null (ssget "_X" (list (cons 8 layer) (cons 410 (getvar "CTAB"))))))
 )
 
 (defun ibl:3d (point)
@@ -135,7 +135,7 @@
     (strcat "覆盖完整率=" (rtos *ibl-coverage-percent* 2 1) "%"
             "  最大覆盖间隙=" (rtos (/ *ibl-max-coverage-gap* 1000.0) 2 1) "米"
             "  斜向连线=" (itoa *ibl-diagonal-link-count*) "条"
-            "  蓝色区信标/穿越连线=" (itoa *ibl-excluded-point-count*) "/" (itoa *ibl-excluded-link-count*))
+            "  排除区信标/穿越连线=" (itoa *ibl-excluded-point-count*) "/" (itoa *ibl-excluded-link-count*))
     (ibl:mm 5000.0) layer 1)
   (setq y (- y step))
   (ibl:add-stat-text (list x y) (strcat "各区域点位数：" *ibl-region-summary-1*) (ibl:mm 5000.0) layer nil)
@@ -143,7 +143,7 @@
   (ibl:add-stat-text (list x y) *ibl-region-summary-2* (ibl:mm 5000.0) layer nil)
 )
 
-(defun ibl:place (/ beacon-layer link-layer stats-layer opposite-layer radius text-height edge)
+(defun ibl:place-validated (/ beacon-layer link-layer stats-layer opposite-layer radius text-height edge)
   (if (= *ibl-beacon-type* "UWB")
     (setq beacon-layer "LOC_UWB_BEACON"
           opposite-layer "LOC_BL_BEACON"
@@ -178,5 +178,19 @@
       (command "_.REGENALL")
       (princ (strcat "\nPLACED " (itoa (length *ibl-points*)) " " *ibl-beacon-type* " BEACONS\n"))
       T))
+  (princ)
+)
+
+(defun ibl:place ()
+  (if (and (boundp '*ibl-validated*) *ibl-validated*
+           (boundp '*ibl-points*) *ibl-points* *ibl-edges*
+           (= (length *ibl-edges*) *ibl-link-count*)
+           (= *ibl-coverage-percent* 100.0)
+           (> *ibl-region-count* 0)
+           (= *ibl-region-count* *ibl-closed-perimeter-count*)
+           (= *ibl-excluded-point-count* 0) (= *ibl-excluded-link-count* 0)
+           (= (getvar "TILEMODE") 1))
+    (progn (setq *ibl-validated* nil) (ibl:place-validated))
+    (princ "\nERROR: NOT A VALIDATED MODEL-SPACE PLAN. NO ENTITIES REMOVED.\n"))
   (princ)
 )

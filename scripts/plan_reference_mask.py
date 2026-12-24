@@ -7,16 +7,18 @@ import argparse
 import json
 import math
 from collections import Counter
-from collections import deque
-from pathlib import Path
+from scipy import ndimage
+from scipy.spatial import cKDTree
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 if __package__:
+    from .outputs import staging
     from .bluetooth import MAX_SPACING
     from .render_preview import render
 else:
+    from outputs import staging
     from bluetooth import MAX_SPACING
     from render_preview import render
 
@@ -33,67 +35,13 @@ def color_mask(image: Image.Image, selected_colors: set[str]) -> np.ndarray:
     gf = g.astype(np.float32)
     bf = b.astype(np.float32)
     blue = (bf > 115) & (gf > 70) & (bf > rf * 1.08) & (gf > rf * 0.85)
+    blue |= (bf > 115) & (gf <= 70) & (rf < 75)
+    orange &= ~red
     masks = {"red": red, "orange": orange, "yellow": yellow, "blue": blue}
     mask = np.zeros_like(red)
     for name in selected_colors:
         mask |= masks[name]
-    # Remove the risk legend; it describes colors but is not a deployment area.
-    h, w = mask.shape
-    mask[int(h * 0.84) :, int(w * 0.79) :] = False
     return mask
-
-
-def coarse_mask(mask: np.ndarray, factor: int, expand: int) -> np.ndarray:
-    h, w = mask.shape
-    ph = (-h) % factor
-    pw = (-w) % factor
-    padded = np.pad(mask, ((0, ph), (0, pw)), constant_values=False)
-    reduced = padded.reshape(padded.shape[0] // factor, factor, padded.shape[1] // factor, factor).max(axis=(1, 3))
-    image = Image.fromarray((reduced * 255).astype(np.uint8), mode="L")
-    radius = max(1, int(round(expand / factor)))
-    size = radius * 2 + 1
-    image = image.filter(ImageFilter.MaxFilter(size=size))
-    # Close narrow gaps from labels and linework while keeping separate process areas distinct.
-    image = image.filter(ImageFilter.MaxFilter(size=5)).filter(ImageFilter.MinFilter(size=5))
-    return np.asarray(image) > 0
-
-
-def components(mask: np.ndarray, min_area: int = 4):
-    h, w = mask.shape
-    seen = np.zeros_like(mask, dtype=bool)
-    result = []
-    for y, x in np.argwhere(mask):
-        if seen[y, x]:
-            continue
-        queue = deque([(int(x), int(y))])
-        seen[y, x] = True
-        pts = []
-        while queue:
-            cx, cy = queue.popleft()
-            pts.append((cx, cy))
-            for nx in range(max(0, cx - 1), min(w, cx + 2)):
-                for ny in range(max(0, cy - 1), min(h, cy + 2)):
-                    if not seen[ny, nx] and mask[ny, nx]:
-                        seen[ny, nx] = True
-                        queue.append((nx, ny))
-        if len(pts) >= min_area:
-            result.append(pts)
-    return result
-
-
-def semantic_region_envelope(mask: np.ndarray, factor: int, group_expand: int) -> np.ndarray:
-    """Convert nearby colour blocks into filled room/area envelopes."""
-    grouped = coarse_mask(mask, factor, expand=group_expand)
-    result = np.zeros_like(mask, dtype=bool)
-    for component in components(grouped, min_area=4):
-        xs = [point[0] for point in component]
-        ys = [point[1] for point in component]
-        left = max(0, min(xs) * factor)
-        right = min(mask.shape[1], (max(xs) + 1) * factor)
-        top = max(0, min(ys) * factor)
-        bottom = min(mask.shape[0], (max(ys) + 1) * factor)
-        result[top:bottom, left:right] = True
-    return result
 
 
 def filled_region_mask(mask: np.ndarray, size: int = 5) -> np.ndarray:
@@ -137,47 +85,23 @@ def axis_positions(low: float, high: float, target_distance: float):
     return [low + span * index / divisions for index in range(divisions + 1)]
 
 
-def edge_fitted_positions(low: float, high: float, target_distance: float):
-    """Keep interior gaps at the target and absorb only the remainder at one edge."""
-    span = max(0.0, high - low)
-    if span <= target_distance:
-        return [low, high]
-    full_gaps = int(math.floor(span / target_distance))
-    remainder = span - full_gaps * target_distance
-    values = [low]
-    cursor = low
-    if remainder > 1e-8:
-        cursor += remainder
-        values.append(cursor)
-    for _ in range(full_gaps):
-        cursor += target_distance
-        values.append(min(cursor, high))
-    values[-1] = high
-    return values
-
-
-def fallback_rectangle(component, max_distance):
-    """Use an orthogonal four-node ring for a tiny region; never create a mini triangle."""
-    xs = [p[0] for p in component]
-    ys = [p[1] for p in component]
-    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
-    width = min(max_distance, max(max(xs) - min(xs), max_distance * 0.50))
-    height = min(max_distance, max(max(ys) - min(ys), max_distance * 0.50))
-    left, right = cx - width / 2, cx + width / 2
-    top, bottom = cy - height / 2, cy + height / 2
-    return [(left, top), (right, top), (right, bottom), (left, bottom)], [
-        (0, 1), (1, 2), (2, 3), (3, 0)
-    ]
+def edge_fitted_positions(low, high, target_distance):
+    # Avoid arbitrarily small residual intervals at the first edge.
+    span = high - low
+    if span <= 0:
+        raise SystemExit("区域太窄，无法构成有效网格")
+    divisions = max(1, math.ceil(span / target_distance))
+    if divisions <= 2 or span % target_distance < target_distance * 0.8:
+        return axis_positions(low, high, target_distance)
+    return [low] + [high - i * target_distance for i in reversed(range(divisions))]
 
 
 def plan_component(
     component,
     component_mask,
-    max_distance,
     target_distance,
     excluded_mask=None,
     allowed_mask=None,
-    factor=1,
 ):
     xs = [p[0] for p in component]
     ys = [p[1] for p in component]
@@ -202,11 +126,14 @@ def plan_component(
 
     def conflicts_with_exclusion(x1, y1, x2, y2):
         corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
-        pdf_corners = [(x * factor + factor / 2, y * factor + factor / 2) for x, y in corners]
+        pdf_corners = corners
         sides = [(0, 1), (1, 2), (2, 3), (3, 0)]
         if allowed_mask is not None and (
             count_points_on_mask(allowed_mask, pdf_corners) != 4
-            or any(not segment_inside(allowed_mask, pdf_corners[a], pdf_corners[b], threshold=0.90) for a, b in sides)
+            or any(
+                not segment_inside(allowed_mask, pdf_corners[a], pdf_corners[b], threshold=1.0)
+                for a, b in sides
+            )
         ):
             return True
         if excluded_mask is not None and (
@@ -262,26 +189,54 @@ def plan_component(
                 edge_set.add((min(first, second), max(first, second)))
 
     if not points:
-        candidate_points, candidate_edges = fallback_rectangle(component, max_distance)
-        pdf_candidate = [(x * factor + factor / 2, y * factor + factor / 2) for x, y in candidate_points]
-        if excluded_mask is not None and count_points_on_mask(excluded_mask, pdf_candidate):
-            raise SystemExit("闭合单元格规划失败：小型区域与排除色块冲突")
-        return candidate_points, candidate_edges
+        raise SystemExit("没有可用闭合网格，请复核边界和排除区")
     return points, sorted(edge_set)
 
 
 def validate_closed_perimeters(points, edges, component_ids):
-    """Validate cell-union boundaries: every node belongs to at least one closed cell."""
-    component_count = max(component_ids, default=-1) + 1
-    degree = [0] * len(points)
-    for first, second in edges:
-        degree[first] += 1
-        degree[second] += 1
-    for component_id in range(component_count):
-        indices = [index for index, value in enumerate(component_ids) if value == component_id]
-        if any(degree[index] < 2 for index in indices):
-            raise SystemExit(f"闭合包边校验失败：区域 {component_id + 1} 存在未闭合边界点")
-    return component_count
+    """Each region must be connected with no single articulation vertex.
+
+    Edges come from planar, non-crossing rectangular cells. A biconnected
+    plane graph has a simple outer boundary, unlike two rings meeting at a pin.
+    """
+    if not points or len(component_ids) != len(points):
+        raise SystemExit("没有有效网格")
+    graph = [set() for _ in points]
+    for a, b in edges:
+        if a == b or component_ids[a] != component_ids[b]:
+            raise SystemExit("网格连线跨区域或自连")
+        graph[a].add(b)
+        graph[b].add(a)
+    visited, low, roots = {}, {}, set()
+    for start, region in enumerate(component_ids):
+        if start in visited:
+            continue
+        if region in roots:
+            raise SystemExit(f"区域 {region + 1} 网格断开")
+        roots.add(region)
+        visited[start] = low[start] = len(visited)
+        stack = [(start, None, iter(graph[start]))]
+        children = 0
+        while stack:
+            u, parent, neighbours = stack[-1]
+            if len(graph[u]) < 2:
+                raise SystemExit("网格边界未闭合")
+            v = next(neighbours, None)
+            if v is None:
+                stack.pop()
+                if parent is not None:
+                    if parent != start and low[u] >= visited[parent]:
+                        raise SystemExit("网格存在单点连接，外边界不连续")
+                    low[parent] = min(low[parent], low[u])
+            elif v not in visited:
+                children += int(u == start)
+                visited[v] = low[v] = len(visited)
+                stack.append((v, u, iter(graph[v])))
+            elif v != parent:
+                low[u] = min(low[u], visited[v])
+        if children != 1:
+            raise SystemExit("网格存在单点连接，外边界不连续")
+    return len(roots)
 
 
 def count_points_on_mask(mask: np.ndarray, points):
@@ -338,16 +293,12 @@ def apply_registration(model, point):
 def validate_full_coverage(mask: np.ndarray, points, scale: float, spacing_mm: float):
     ys, xs = np.nonzero(mask)
     if len(xs) == 0:
-        return 100.0, 0.0
+        raise SystemExit("目标掩膜为空，不能计算覆盖率")
     if not points:
-        raise SystemExit("覆盖完整性校验失败：部署区域内没有信标")
-    min_distance_sq = np.full(len(xs), np.inf, dtype=np.float64)
-    for px, py in points:
-        distance_sq = (xs - px) ** 2 + (ys - py) ** 2
-        min_distance_sq = np.minimum(min_distance_sq, distance_sq)
-    distances_mm = np.sqrt(min_distance_sq) * scale
+        raise SystemExit("部署区域内没有信标")
+    distances_mm = cKDTree(points).query(np.column_stack((xs, ys)))[0] * scale
     coverage_limit_mm = spacing_mm / math.sqrt(2.0)
-    covered = distances_mm <= coverage_limit_mm * 1.005
+    covered = distances_mm <= coverage_limit_mm + 1e-6
     coverage_percent = float(covered.mean() * 100.0)
     max_gap_mm = float(distances_mm.max())
     if not covered.all():
@@ -382,7 +333,7 @@ def main():
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--preview", required=True)
     parser.add_argument("--numbered")
-    parser.add_argument("--factor", type=int, default=4)
+    parser.add_argument("--factor", type=int, default=1, help="兼容旧参数，区域和边界始终按原始像素验收")
     parser.add_argument(
         "--exclude-rect",
         action="append",
@@ -419,63 +370,79 @@ def main():
     if not selected_colors or not selected_colors <= allowed_colors:
         raise SystemExit(f"部署颜色参数无效：{args.colors}")
     selected_color_order = [name for name in ("red", "orange", "yellow", "blue") if name in selected_colors]
-    excluded_color_order = [name for name in ("red", "orange", "yellow", "blue") if name not in selected_colors]
+    excluded_color_order = [
+        name for name in ("red", "orange", "yellow", "blue") if name not in selected_colors
+    ]
     image = Image.open(args.image).convert("RGB")
     with open(args.registration, "r", encoding="utf-8") as fh:
         registration = json.load(fh)
     model = registration["model"]
     scale = registration["scale"]
+    if (
+        not math.isfinite(scale)
+        or scale <= 0
+        or args.factor < 1
+        or not math.isclose(math.hypot(model["cr"], model["ci"]), scale, rel_tol=1e-6)
+        or not all(math.isfinite(model[k]) for k in ("tr", "ti"))
+    ):
+        parser.error("配准参数或采样系数无效")
     scale_mm = scale * args.cad_unit_mm
     max_spacing_pdf = spacing_mm / scale_mm
-    # Keep ordinary interior intervals at the project maximum. Only edge
-    # closure and exclusion avoidance may introduce shorter intervals.
+    if not math.isfinite(max_spacing_pdf) or max_spacing_pdf < 1:
+        parser.error("参考图分辨率不足，请提高分辨率或检查单位")
+    # Fit intervals to the exact extent of each component.
     target_spacing_pdf = max_spacing_pdf
 
     base_mask = color_mask(image, selected_colors)
-    excluded_mask = color_mask(image, set(excluded_color_order)) if excluded_color_order else np.zeros_like(base_mask)
+    excluded_mask = (
+        color_mask(image, set(excluded_color_order)) if excluded_color_order else np.zeros_like(base_mask)
+    )
+    original_count = int(base_mask.sum())
     for value in args.exclude_rect:
         try:
             x1, y1, x2, y2 = (int(round(float(item))) for item in value.split(","))
         except (TypeError, ValueError):
             raise SystemExit(f"忽略矩形参数无效：{value}")
-        x1, x2 = sorted((max(0, x1), min(base_mask.shape[1], x2)))
-        y1, y2 = sorted((max(0, y1), min(base_mask.shape[0], y2)))
+        x1, x2 = sorted((x1, x2))
+        y1, y2 = sorted((y1, y2))
+        x1, x2 = max(0, x1), min(base_mask.shape[1], x2)
+        y1, y2 = max(0, y1), min(base_mask.shape[0], y2)
+        if x1 >= x2 or y1 >= y2:
+            parser.error("排除矩形为空或超出图幅")
         base_mask[y1:y2, x1:x2] = False
-        excluded_mask[y1:y2, x1:x2] = False
+        excluded_mask[y1:y2, x1:x2] = True
+    after_rect = int(base_mask.sum())
     if args.filled_regions_only:
-        opening_size = max(3, args.filled_open_size | 1)
-        base_mask = filled_region_mask(base_mask, opening_size)
-        excluded_mask = filled_region_mask(excluded_mask, opening_size)
-    exact_excluded_safety = excluded_mask.copy()
-    excluded_safety_mask = exact_excluded_safety
-    expanded = coarse_mask(base_mask, args.factor, expand=0)
-    excluded_coarse = coarse_mask(excluded_safety_mask, args.factor, expand=0)
-    expanded &= ~excluded_coarse
-    comps = components(expanded, min_area=4)
-    component_index = np.full(expanded.shape, -1, dtype=np.int32)
-    for index, comp in enumerate(comps):
-        for x, y in comp:
-            component_index[y, x] = index
-
-    pdf_points = []
-    edges = []
-    component_ids = []
-    for comp_id, comp in enumerate(comps):
-        mask = component_index == comp_id
-        local_points, local_edges = plan_component(
-            comp,
-            mask,
-            max_spacing_pdf / args.factor,
-            target_spacing_pdf / args.factor,
-            excluded_safety_mask,
-            None,
-            args.factor,
-        )
+        base_mask = filled_region_mask(base_mask, max(3, args.filled_open_size | 1))
+    if not base_mask.any():
+        raise SystemExit("没有有效部署目标，请检查选色、图例和排除范围")
+    radius_px = (1200 if args.beacon == "BL" else 3500) / scale_mm
+    # The final mask lookup rounds to pixel centres. Allow for rounding in both axes.
+    excluded_safety_mask = (
+        ndimage.distance_transform_edt(~excluded_mask) <= radius_px + math.sqrt(2)
+        if excluded_mask.any()
+        else excluded_mask
+    )
+    labels, region_count = ndimage.label(base_mask)
+    pdf_points, edges, component_ids = [], [], []
+    max_coverage_gap_mm = 0.0
+    for comp_id, box in enumerate(ndimage.find_objects(labels)):
+        region = labels[box] == comp_id + 1
+        blocked = excluded_safety_mask[box]
+        allowed = region & ~blocked
+        ys, xs = np.nonzero(allowed)
+        if len(xs) < 4:
+            raise SystemExit(f"区域 {comp_id + 1} 无足够安全位置，需人工复核")
+        # Exact pixel extents avoid joining disconnected rooms across narrow gaps.
+        bounds = [(int(xs.min()), int(ys.min())), (int(xs.max()), int(ys.max()))]
+        local_points, local_edges = plan_component(bounds, allowed, target_spacing_pdf, blocked, allowed)
+        _, gap = validate_full_coverage(region, local_points, scale_mm, spacing_mm)
+        max_coverage_gap_mm = max(max_coverage_gap_mm, gap)
         offset = len(pdf_points)
-        pdf_points.extend([(x * args.factor + args.factor / 2, y * args.factor + args.factor / 2) for x, y in local_points])
+        pdf_points.extend((x + box[1].start, y + box[0].start) for x, y in local_points)
         component_ids.extend([comp_id] * len(local_points))
-        edges.extend([(offset + i, offset + j) for i, j in local_edges])
-
+        edges.extend((offset + i, offset + j) for i, j in local_edges)
+    coverage_percent = 100.0
     coverage_added_beacons = 0
     diagonal_link_count, crossing_link_count = validate_orthogonal_network(pdf_points, edges)
     closed_perimeter_count = validate_closed_perimeters(pdf_points, edges, component_ids)
@@ -483,7 +450,8 @@ def main():
     if excluded_point_count:
         raise SystemExit(f"排除颜色校验失败：有 {excluded_point_count} 个信标落在排除色块内")
     excluded_link_count = sum(
-        1 for first, second in edges
+        1
+        for first, second in edges
         if segment_hits_mask(excluded_safety_mask, pdf_points[first], pdf_points[second])
     )
     if excluded_link_count:
@@ -501,146 +469,129 @@ def main():
 
     if dwg_points and (min(degree) < 2 or max(degree) > 4):
         raise SystemExit(f"连接数校验失败：单点连接范围为 {min(degree)}..{max(degree)}")
-    if distances and max(distances) > spacing_mm * 1.005:
+    if distances and max(distances) > spacing_mm + 1e-6:
         raise SystemExit(f"间距校验失败：{max(distances):.3f} > {spacing_mm:.3f}")
-    coverage_percent, max_coverage_gap_mm = validate_full_coverage(
-        base_mask, pdf_points, scale_mm, spacing_mm
-    )
-
     component_counts = Counter(component_ids)
-    region_counts = [component_counts[index] for index in range(len(comps))]
+    region_counts = [component_counts[index] for index in range(region_count)]
     midpoint = max(1, math.ceil(len(region_counts) / 2))
-    region_summary_1 = " ".join(f"区域{index + 1}={value}" for index, value in enumerate(region_counts[:midpoint]))
+    region_summary_1 = " ".join(
+        f"区域{index + 1}={value}" for index, value in enumerate(region_counts[:midpoint])
+    )
     region_summary_2 = " ".join(
         f"区域{index + midpoint + 1}={value}" for index, value in enumerate(region_counts[midpoint:])
     )
 
-    lisp_path = Path(args.out_lisp)
-    lisp_path.parent.mkdir(parents=True, exist_ok=True)
     color_names_zh = {"red": "红色", "orange": "橙色", "yellow": "黄色", "blue": "蓝色"}
     included_colors_zh = "、".join(color_names_zh[name] for name in selected_color_order)
     excluded_colors_zh = "、".join(color_names_zh[name] for name in excluded_color_order) or "无"
-    with lisp_path.open("w", encoding="utf-8") as fh:
-        fh.write(f'(setq *ibl-beacon-type* "{args.beacon}")\n')
-        fh.write(f"(setq *ibl-spacing* {spacing_mm:.6f})\n")
-        fh.write(f"(setq *ibl-cad-unit-mm* {args.cad_unit_mm:.12f})\n")
-        fh.write(f"(setq *ibl-allow-mixed* {'T' if args.allow_mixed_project else 'nil'})\n")
-        fh.write(f'(setq *ibl-colors* "{included_colors_zh}")\n')
-        fh.write(f'(setq *ibl-excluded-colors* "{excluded_colors_zh}")\n')
-        fh.write(f"(setq *ibl-link-count* {len(edges)})\n")
-        fh.write(f"(setq *ibl-max-link* {max(distances) if distances else 0:.6f})\n")
-        fh.write(f"(setq *ibl-median-link* {median_link_mm:.6f})\n")
-        fh.write(f"(setq *ibl-near-limit-link-count* {near_limit_link_count})\n")
-        fh.write(f"(setq *ibl-shortened-link-count* {shortened_link_count})\n")
-        fh.write(f"(setq *ibl-degree-min* {min(degree) if degree else 0})\n")
-        fh.write(f"(setq *ibl-degree-max* {max(degree) if degree else 0})\n")
-        fh.write(f"(setq *ibl-region-count* {len(comps)})\n")
-        fh.write(f"(setq *ibl-coverage-percent* {coverage_percent:.6f})\n")
-        fh.write(f"(setq *ibl-max-coverage-gap* {max_coverage_gap_mm:.6f})\n")
-        fh.write(f"(setq *ibl-coverage-added* {coverage_added_beacons})\n")
-        fh.write(f"(setq *ibl-diagonal-link-count* {diagonal_link_count})\n")
-        fh.write(f"(setq *ibl-crossing-link-count* {crossing_link_count})\n")
-        fh.write(f"(setq *ibl-closed-perimeter-count* {closed_perimeter_count})\n")
-        fh.write(f"(setq *ibl-excluded-point-count* {excluded_point_count})\n")
-        fh.write(f"(setq *ibl-excluded-link-count* {excluded_link_count})\n")
-        fh.write(f'(setq *ibl-region-summary-1* "{region_summary_1}")\n')
-        fh.write(f'(setq *ibl-region-summary-2* "{region_summary_2}")\n')
-        fh.write("(setq *ibl-points* '(\n")
-        for x, y in dwg_points:
-            fh.write(f"  ({x:.6f} {y:.6f})\n")
-        fh.write("))\n(setq *ibl-edges* '(\n")
-        for i, j in edges:
-            fh.write(f"  ({i} {j})\n")
-        fh.write("))\n")
+    outputs = [args.preview, args.numbered, args.out_json, args.out_lisp]
+    with staging(outputs, [args.image, args.registration]) as (preview, numbered, json_path, lisp_path):
+        with lisp_path.open("w", encoding="utf-8") as fh:
+            fh.write("(setq *ibl-validated* nil)\n")
+            fh.write(f'(setq *ibl-beacon-type* "{args.beacon}")\n')
+            fh.write(f"(setq *ibl-spacing* {spacing_mm:.6f})\n")
+            fh.write(f"(setq *ibl-cad-unit-mm* {args.cad_unit_mm:.12f})\n")
+            fh.write(f"(setq *ibl-allow-mixed* {'T' if args.allow_mixed_project else 'nil'})\n")
+            fh.write(f'(setq *ibl-colors* "{included_colors_zh}")\n')
+            fh.write(f'(setq *ibl-excluded-colors* "{excluded_colors_zh}")\n')
+            fh.write(f"(setq *ibl-link-count* {len(edges)})\n")
+            fh.write(f"(setq *ibl-max-link* {max(distances) if distances else 0:.6f})\n")
+            fh.write(f"(setq *ibl-median-link* {median_link_mm:.6f})\n")
+            fh.write(f"(setq *ibl-near-limit-link-count* {near_limit_link_count})\n")
+            fh.write(f"(setq *ibl-shortened-link-count* {shortened_link_count})\n")
+            fh.write(f"(setq *ibl-degree-min* {min(degree) if degree else 0})\n")
+            fh.write(f"(setq *ibl-degree-max* {max(degree) if degree else 0})\n")
+            fh.write(f"(setq *ibl-region-count* {region_count})\n")
+            fh.write(f"(setq *ibl-coverage-percent* {coverage_percent:.6f})\n")
+            fh.write(f"(setq *ibl-max-coverage-gap* {max_coverage_gap_mm:.6f})\n")
+            fh.write(f"(setq *ibl-coverage-added* {coverage_added_beacons})\n")
+            fh.write(f"(setq *ibl-diagonal-link-count* {diagonal_link_count})\n")
+            fh.write(f"(setq *ibl-crossing-link-count* {crossing_link_count})\n")
+            fh.write(f"(setq *ibl-closed-perimeter-count* {closed_perimeter_count})\n")
+            fh.write(f"(setq *ibl-excluded-point-count* {excluded_point_count})\n")
+            fh.write(f"(setq *ibl-excluded-link-count* {excluded_link_count})\n")
+            fh.write(f'(setq *ibl-region-summary-1* "{region_summary_1}")\n')
+            fh.write(f'(setq *ibl-region-summary-2* "{region_summary_2}")\n')
+            fh.write("(setq *ibl-points* '(\n")
+            for x, y in dwg_points:
+                fh.write(f"  ({x:.6f} {y:.6f})\n")
+            fh.write("))\n(setq *ibl-edges* '(\n")
+            for i, j in edges:
+                fh.write(f"  ({i} {j})\n")
+            fh.write("))\n(setq *ibl-validated* T)\n")
 
-    payload = {
-        "beacon_type": args.beacon,
-        "allow_mixed_project": args.allow_mixed_project,
-        "deployment_colors": selected_color_order,
-        "count": len(dwg_points),
-        "link_count": len(edges),
-        "spacing_limit_mm": spacing_mm,
-        "max_link_mm": max(distances) if distances else 0,
-        "median_link_mm": median_link_mm,
-        "near_limit_link_count": near_limit_link_count,
-        "shortened_link_count": shortened_link_count,
-        "degree_min": min(degree) if degree else 0,
-        "degree_max": max(degree) if degree else 0,
-        "deployment_components": len(comps),
-        "component_counts": region_counts,
-        "coverage_percent": coverage_percent,
-        "max_coverage_gap_mm": max_coverage_gap_mm,
-        "coverage_limit_mm": spacing_mm / math.sqrt(2.0),
-        "coverage_added_beacons": coverage_added_beacons,
-        "diagonal_link_count": diagonal_link_count,
-        "crossing_link_count": crossing_link_count,
-        "closed_perimeter_count": closed_perimeter_count,
-        "excluded_point_count": excluded_point_count,
-        "excluded_link_count": excluded_link_count,
-        "points": [{"id": i + 1, "x": p[0], "y": p[1], "component": component_ids[i]} for i, p in enumerate(dwg_points)],
-        "reference_points": [{"id": i + 1, "x": p[0], "y": p[1]} for i, p in enumerate(pdf_points)],
-        "edges": [[i + 1, j + 1] for i, j in edges],
-    }
-    payload_zh = {
-        "信标类型": args.beacon,
-        "允许项目混合部署": args.allow_mixed_project,
-        "CAD单位毫米": args.cad_unit_mm,
-        "部署颜色": [color_names_zh[name] for name in selected_color_order],
-        "排除颜色": [color_names_zh[name] for name in excluded_color_order],
-        "信标总数": len(dwg_points),
-        "连线总数": len(edges),
-        "间距上限_毫米": spacing_mm,
-        "实际最大连线_毫米": max(distances) if distances else 0,
-        "连线中位间距_毫米": median_link_mm,
-        "接近间距上限连线数量": near_limit_link_count,
-        "边缘及避让缩短连线数量": shortened_link_count,
-        "单点最少连接数": min(degree) if degree else 0,
-        "单点最多连接数": max(degree) if degree else 0,
-        "连续区域数量": len(comps),
-        "各区域信标数量": region_counts,
-        "覆盖完整率_百分比": coverage_percent,
-        "最大覆盖间隙_毫米": max_coverage_gap_mm,
-        "覆盖间隙限值_毫米": spacing_mm / math.sqrt(2.0),
-        "规则加密补点数": coverage_added_beacons,
-        "斜向连线数量": diagonal_link_count,
-        "非节点交叉数量": crossing_link_count,
-        "闭合包边区域数量": closed_perimeter_count,
-        "排除色块内信标数量": excluded_point_count,
-        "穿越排除色块连线数量": excluded_link_count,
-        "点位": [
-            {"编号": i + 1, "横坐标": p[0], "纵坐标": p[1], "所属区域": component_ids[i] + 1}
-            for i, p in enumerate(dwg_points)
-        ],
-        "每米像素": 1000 / scale_mm,
-        "参考图点位": [
-            {"编号": i + 1, "横坐标像素": p[0], "纵坐标像素": p[1]}
-            for i, p in enumerate(pdf_points)
-        ],
-        "连线": [[i + 1, j + 1] for i, j in edges],
-    }
-    with open(args.out_json, "w", encoding="utf-8") as fh:
-        json.dump(payload_zh, fh, ensure_ascii=False, indent=2)
+        payload_zh = {
+            "信标类型": args.beacon,
+            "配准模型": model,
+            "原始目标像素": original_count,
+            "显式排除像素": original_count - after_rect,
+            "细线过滤像素": after_rect - int(base_mask.sum()),
+            "验收目标像素": int(base_mask.sum()),
+            "允许项目混合部署": args.allow_mixed_project,
+            "CAD单位毫米": args.cad_unit_mm,
+            "部署颜色": [color_names_zh[name] for name in selected_color_order],
+            "排除颜色": [color_names_zh[name] for name in excluded_color_order],
+            "信标总数": len(dwg_points),
+            "连线总数": len(edges),
+            "间距上限_毫米": spacing_mm,
+            "实际最大连线_毫米": max(distances) if distances else 0,
+            "连线中位间距_毫米": median_link_mm,
+            "接近间距上限连线数量": near_limit_link_count,
+            "边缘及避让缩短连线数量": shortened_link_count,
+            "单点最少连接数": min(degree) if degree else 0,
+            "单点最多连接数": max(degree) if degree else 0,
+            "连续区域数量": region_count,
+            "各区域信标数量": region_counts,
+            "覆盖完整率_百分比": coverage_percent,
+            "最大覆盖间隙_毫米": max_coverage_gap_mm,
+            "覆盖间隙限值_毫米": spacing_mm / math.sqrt(2.0),
+            "规则加密补点数": coverage_added_beacons,
+            "斜向连线数量": diagonal_link_count,
+            "非节点交叉数量": crossing_link_count,
+            "闭合包边区域数量": closed_perimeter_count,
+            "排除色块内信标数量": excluded_point_count,
+            "穿越排除色块连线数量": excluded_link_count,
+            "点位": [
+                {"编号": i + 1, "横坐标": p[0], "纵坐标": p[1], "所属区域": component_ids[i] + 1}
+                for i, p in enumerate(dwg_points)
+            ],
+            "每米像素": 1000 / scale_mm,
+            "参考图点位": [
+                {"编号": i + 1, "横坐标像素": p[0], "纵坐标像素": p[1]} for i, p in enumerate(pdf_points)
+            ],
+            "连线": [[i + 1, j + 1] for i, j in edges],
+        }
+        with open(json_path, "w", encoding="utf-8") as fh:
+            json.dump(payload_zh, fh, ensure_ascii=False, indent=2)
 
-    render(image, [payload_zh], args.preview, args.numbered)
-    print(json.dumps({
-        "信标类型": args.beacon,
-        "信标总数": len(dwg_points),
-        "连线总数": len(edges),
-        "间距上限_毫米": spacing_mm,
-        "实际最大连线_毫米": max(distances) if distances else 0,
-        "连线中位间距_毫米": median_link_mm,
-        "接近间距上限连线数量": near_limit_link_count,
-        "边缘及避让缩短连线数量": shortened_link_count,
-        "单点连接数范围": [min(degree) if degree else 0, max(degree) if degree else 0],
-        "连续区域数量": len(comps),
-        "覆盖完整率_百分比": coverage_percent,
-        "斜向连线数量": diagonal_link_count,
-        "非节点交叉数量": crossing_link_count,
-        "闭合包边区域数量": closed_perimeter_count,
-        "排除色块内信标数量": excluded_point_count,
-        "穿越排除色块连线数量": excluded_link_count,
-    }, ensure_ascii=False))
+        render(image, [payload_zh], preview, numbered)
+    print(
+        json.dumps(
+            {
+                "信标类型": args.beacon,
+                "信标总数": len(dwg_points),
+                "连线总数": len(edges),
+                "间距上限_毫米": spacing_mm,
+                "实际最大连线_毫米": max(distances) if distances else 0,
+                "连线中位间距_毫米": median_link_mm,
+                "接近间距上限连线数量": near_limit_link_count,
+                "边缘及避让缩短连线数量": shortened_link_count,
+                "单点连接数范围": [min(degree) if degree else 0, max(degree) if degree else 0],
+                "连续区域数量": region_count,
+                "覆盖完整率_百分比": coverage_percent,
+                "斜向连线数量": diagonal_link_count,
+                "非节点交叉数量": crossing_link_count,
+                "闭合包边区域数量": closed_perimeter_count,
+                "排除色块内信标数量": excluded_point_count,
+                "穿越排除色块连线数量": excluded_link_count,
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError) as error:
+        raise SystemExit(str(error)) from None

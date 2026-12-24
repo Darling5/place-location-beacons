@@ -10,8 +10,10 @@ import math
 from PIL import Image
 
 if __package__:
+    from .outputs import staging
     from .render_preview import render
 else:
+    from outputs import staging
     from render_preview import render
 
 SYMBOL_MM = {"UWB": 3500.0, "BL": 1200.0}
@@ -59,7 +61,9 @@ def main() -> int:
     plan_edges = []
     for plan in plans:
         cad_points.append([(float(p["横坐标"]), float(p["纵坐标"])) for p in plan.get("点位", [])])
-        ref_points.append([(float(p["横坐标像素"]), float(p["纵坐标像素"])) for p in plan.get("参考图点位", [])])
+        ref_points.append(
+            [(float(p["横坐标像素"]), float(p["纵坐标像素"])) for p in plan.get("参考图点位", [])]
+        )
         plan_edges.append([(int(a) - 1, int(b) - 1) for a, b in plan.get("连线", [])])
     if any(not ref or len(ref) != len(cad) for cad, ref in zip(cad_points, ref_points)):
         raise SystemExit("子计划缺少参考图点位，请使用新版规划器重新生成")
@@ -67,9 +71,15 @@ def main() -> int:
     cross_type_symbol_conflicts = 0
     first_unit = float(plans[0].get("CAD单位毫米", 1.0))
     second_unit = float(plans[1].get("CAD单位毫米", 1.0))
+    if not 0 < first_unit == second_unit or not math.isfinite(first_unit):
+        raise SystemExit("子计划 CAD 单位不一致，请统一坐标系")
+    if plans[0].get("配准模型") != plans[1].get("配准模型"):
+        raise SystemExit("子计划配准模型不一致")
+    if any(p.get("每米像素") != plans[0].get("每米像素") for p in plans):
+        raise SystemExit("子计划底图比例不一致")
     for first in cad_points[0]:
         for second in cad_points[1]:
-            distance_mm = math.dist(first, second) * ((first_unit + second_unit) / 2.0)
+            distance_mm = math.dist(first, second) * first_unit
             if distance_mm < SYMBOL_MM[types[0]] + SYMBOL_MM[types[1]]:
                 cross_type_symbol_conflicts += 1
     cross_type_link_conflicts = 0
@@ -84,8 +94,6 @@ def main() -> int:
 
     total_beacons = sum(len(points) for points in ref_points)
     total_links = sum(len(edges) for edges in plan_edges)
-    with Image.open(args.image) as image:
-        render(image, plans, args.preview, args.numbered)
 
     summary = {
         "部署模式": "分区混合",
@@ -96,9 +104,18 @@ def main() -> int:
         "跨类型连线交叉": 0,
         "分类型统计": {beacon: plan for beacon, plan in zip(types, plans)},
     }
-    with open(args.out_json, "w", encoding="utf-8") as handle:
-        json.dump(summary, handle, ensure_ascii=False, indent=2)
-    print(json.dumps({key: value for key, value in summary.items() if key != "分类型统计"}, ensure_ascii=False))
+    with staging([args.preview, args.numbered, args.out_json], [args.image, *args.plan]) as (
+        clean,
+        ids,
+        path,
+    ):
+        with Image.open(args.image) as image:
+            render(image, plans, clean, ids)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(summary, handle, ensure_ascii=False, indent=2)
+    print(
+        json.dumps({key: value for key, value in summary.items() if key != "分类型统计"}, ensure_ascii=False)
+    )
     return 0
 
 
