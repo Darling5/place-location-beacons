@@ -11,7 +11,14 @@ from collections import deque
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageFilter
+
+if __package__:
+    from .bluetooth import MAX_SPACING
+    from .render_preview import render
+else:
+    from bluetooth import MAX_SPACING
+    from render_preview import render
 
 
 def color_mask(image: Image.Image, selected_colors: set[str]) -> np.ndarray:
@@ -359,7 +366,7 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--registration", required=True)
     parser.add_argument("--beacon", choices=("UWB", "BL"), required=True)
-    parser.add_argument("--spacing-mm", type=float, required=True)
+    parser.add_argument("--spacing-mm", type=float, help="蓝牙默认 10000，UWB 必填")
     parser.add_argument(
         "--cad-unit-mm",
         type=float,
@@ -374,6 +381,7 @@ def main():
     parser.add_argument("--out-lisp", required=True)
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--preview", required=True)
+    parser.add_argument("--numbered")
     parser.add_argument("--factor", type=int, default=4)
     parser.add_argument(
         "--exclude-rect",
@@ -400,6 +408,12 @@ def main():
     args = parser.parse_args()
 
     spacing_mm = args.spacing_mm
+    if spacing_mm is None and args.beacon == "BL":
+        spacing_mm = MAX_SPACING * 1000
+    if spacing_mm is None or not math.isfinite(spacing_mm) or spacing_mm <= 0:
+        parser.error("需要有效的 --spacing-mm")
+    if not math.isfinite(args.cad_unit_mm) or args.cad_unit_mm <= 0:
+        parser.error("需要有效的 --cad-unit-mm")
     selected_colors = {item.strip().lower() for item in args.colors.split(",") if item.strip()}
     allowed_colors = {"red", "orange", "yellow", "blue"}
     if not selected_colors or not selected_colors <= allowed_colors:
@@ -597,6 +611,7 @@ def main():
             {"编号": i + 1, "横坐标": p[0], "纵坐标": p[1], "所属区域": component_ids[i] + 1}
             for i, p in enumerate(dwg_points)
         ],
+        "每米像素": 1000 / scale_mm,
         "参考图点位": [
             {"编号": i + 1, "横坐标像素": p[0], "纵坐标像素": p[1]}
             for i, p in enumerate(pdf_points)
@@ -606,61 +621,7 @@ def main():
     with open(args.out_json, "w", encoding="utf-8") as fh:
         json.dump(payload_zh, fh, ensure_ascii=False, indent=2)
 
-    preview_map = image.copy().convert("RGBA")
-    draw = ImageDraw.Draw(preview_map, "RGBA")
-    for i, j in edges:
-        draw.line([pdf_points[i], pdf_points[j]], fill=(0, 150, 0, 210), width=2)
-    radius = 7 if args.beacon == "UWB" else 5
-    for index, (x, y) in enumerate(pdf_points, 1):
-        draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=(255, 255, 255, 235), outline=(0, 80, 210, 255), width=2)
-        label = args.beacon if args.beacon == "UWB" else "BL"
-        draw.text((x, y), label, fill=(0, 40, 150, 255), anchor="mm", font=ImageFont.load_default())
-    compact_panel = preview_map.width < 1600
-    title_size = 24 if compact_panel else 30
-    body_size = 16 if compact_panel else 24
-    row_height = 28 if compact_panel else 39
-    region_lines = [
-        " ".join(f"区域{index + 1}={value}" for index, value in enumerate(region_counts[start:start + 6], start))
-        for start in range(0, len(region_counts), 6)
-    ] or ["无"]
-    panel_height = 106 + 4 * row_height + len(region_lines) * row_height + row_height + 18
-    preview = Image.new("RGBA", (preview_map.width, preview_map.height + panel_height), "white")
-    preview.paste(preview_map, (0, 0))
-    panel = ImageDraw.Draw(preview, "RGBA")
-    font_path = Path("C:/Windows/Fonts/msyh.ttc")
-    try:
-        title_font = ImageFont.truetype(str(font_path), title_size)
-        body_font = ImageFont.truetype(str(font_path), body_size)
-    except OSError:
-        title_font = ImageFont.load_default()
-        body_font = ImageFont.load_default()
-    panel_top = preview_map.height
-    panel.rectangle((0, panel_top, preview.width - 1, preview.height - 1), fill=(248, 250, 252, 255), outline=(30, 60, 100, 255), width=3)
-    panel.text((28, panel_top + 18), "定位信标部署信息总结", fill=(15, 45, 85, 255), font=title_font)
-    left_lines = [
-        f"信标类型：{args.beacon}",
-        "部署颜色：" + "、".join({"red": "红色", "orange": "橙色", "yellow": "黄色", "blue": "蓝色"}[name] for name in selected_color_order),
-        "排除颜色：" + ("、".join({"red": "红色", "orange": "橙色", "yellow": "黄色", "blue": "蓝色"}[name] for name in excluded_color_order) or "无"),
-        f"连续区域：{len(comps)}个    闭合包边：{closed_perimeter_count}个",
-    ]
-    right_lines = [
-        f"信标总数：{len(dwg_points)}个",
-        f"网格连线：{len(edges)}条",
-        f"间距上限：{spacing_mm / 1000.0:.1f}米    最大/中位间距：{(max(distances) if distances else 0) / 1000.0:.1f}/{median_link_mm / 1000.0:.1f}米",
-        f"单点连接数：{min(degree) if degree else 0}-{max(degree) if degree else 0}",
-    ]
-    details_top = panel_top + 62
-    for row, value in enumerate(left_lines):
-        panel.text((28, details_top + row * row_height), value, fill=(20, 30, 45, 255), font=body_font)
-    for row, value in enumerate(right_lines):
-        panel.text((preview.width // 2, details_top + row * row_height), value, fill=(20, 30, 45, 255), font=body_font)
-    region_top = details_top + 4 * row_height + 8
-    panel.text((28, region_top), "各区域点位数量", fill=(20, 30, 45, 255), font=body_font)
-    for row, value in enumerate(region_lines, 1):
-        panel.text((28, region_top + row * row_height), value, fill=(20, 30, 45, 255), font=body_font)
-    audit_top = region_top + (len(region_lines) + 1) * row_height + 4
-    panel.text((28, audit_top), f"覆盖完整率：{coverage_percent:.1f}%  蓝色区信标/穿越连线：{excluded_point_count}/{excluded_link_count}  斜向连线：{diagonal_link_count}条", fill=(180, 20, 20, 255), font=body_font)
-    preview.convert("RGB").save(args.preview)
+    render(image, [payload_zh], args.preview, args.numbered)
     print(json.dumps({
         "信标类型": args.beacon,
         "信标总数": len(dwg_points),

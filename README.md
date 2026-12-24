@@ -1,6 +1,8 @@
 # Place Location Beacons / 定位信标布点
 
-![Skill preview](images/skill-preview.png)
+![蓝牙标准预览，使用虚构场站](images/bluetooth-preview.png)
+
+[蓝牙六条部署规则与固定图例](references/bluetooth.md) · [UWB 风险图示例](images/skill-preview.png)
 
 [中文说明](#中文说明) · [English](#english)
 
@@ -19,24 +21,24 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 - 支持整个项目只部署 UWB 或只部署蓝牙。
 - 支持互不重叠的分区混合部署，例如蓝色低风险区使用蓝牙，红色、橙色和黄色区域使用 UWB。
 - 同一房间或连续区域只能选择一种信标，禁止 UWB 与蓝牙重叠部署。
-- 按用户确认的最大间距生成完全包边的正交网格。
-- 每个信标连接 2–4 个相邻信标。
-- 禁止斜向连线、X 形交叉和拥挤的自动修补小三角形。
+- 蓝牙默认 8–10 米。宽路双侧、窄路交错，分层复核换层点。详见[六条规则及出图规范](references/bluetooth.md)。
+- UWB 和指定的正交网格区采用闭合包边，每个信标连接 2–4 个相邻信标。
+- 正交网格禁止斜连、交叉或强补小三角。蓝牙道路按实际路缘布点，交错测距单列。
 - 排除卫生间和用户指定的不部署区域。
 - 在独立 CAD 图层中写入信标、连线和中文统计信息。
 - 输出预览图、JSON 统计、DWG/DXF 以及审计结果。
 
 ### 开始计算前必须确认
 
-Skill 不会把 30 米或 7 米静默当作项目参数。首次处理项目时需要用户明确确认：
+首次处理项目时核对以下信息，已提供的参数直接沿用。
 
 1. 整个项目采用单一信标，还是按区域混合部署。
-2. 每种启用信标的最大间距。UWB 30 米、蓝牙 7 米仅作为常见建议值。
+2. 蓝牙默认 8–10 米，项目另有明确要求时覆盖。UWB 最大间距单独确认，常用建议值为 30 米。
 3. 每种颜色、房间或闭合多边形分别归属于 UWB、蓝牙还是排除区。
 4. CAD 图纸单位与米的换算关系；无法可靠识别时必须询问用户。
 5. 卫生间、道路、办公区、仓库、罐区或其他不部署区域。
 
-间距只允许小于等于用户确认值。普通内部网格应尽量接近最大间距，只在边缘闭合、狭窄区域、拐角或避障时缩短。
+正交网格间距不得超过适用上限。普通内部网格应尽量接近最大间距，只在边缘闭合、狭窄区域、拐角或避障时缩短。
 
 ### 只有 DWG/DXF、没有风险四色图
 
@@ -98,7 +100,7 @@ python scripts/preflight_local.py
 
 ```text
 使用 $place-location-beacons 在本地处理这份 DWG。
-蓝色低风险区使用蓝牙，最大间距 7 米；红、橙、黄区域使用 UWB，最大间距 30 米。
+蓝色低风险区使用蓝牙，按默认 8–10 米布点。红、橙、黄区域使用 UWB，最大间距 30 米。
 卫生间不部署。先生成预览和统计，确认后再写入 DWG。
 ```
 
@@ -112,9 +114,9 @@ python scripts/preflight_local.py
 
 1. 确认部署类型、区域归属、间距、排除区和 CAD 比例。
 2. 全程在本机读取并检查 DWG/DXF 与参考 PDF。
-3. 生成完整包边的正交网格、连线和数量统计。
-4. 检查最大间距、2–4 连接数、排除区、交叉和覆盖完整率。
-5. 向用户提供预览并等待确认。
+3. 蓝牙检查路宽、路口、安装方式及楼层。正交网格区生成包边、连线和数量统计。
+4. 核对间距、排除区和点号。仅对正交网格检查 2–4 连接数、交叉和覆盖完整率。
+5. 共用白底总图、蓝圈、绿线、紫色换层外圈、右下图例及底部三栏统计，输出简洁版和编号版，等待确认。
 6. 在新的 DWG/DXF 副本中分层写入结果，不覆盖源图。
 7. 重新打开交付文件并审计信标、文字、连线和统计数量。
 
@@ -131,24 +133,24 @@ python scripts/preflight_local.py
 - Supports UWB-only or Bluetooth-only projects.
 - Supports mixed projects with disjoint zone ownership, such as Bluetooth in blue low-risk zones and UWB in red, orange, and yellow zones.
 - Never places UWB and Bluetooth in the same room or continuous zone.
-- Builds a fully enclosed orthogonal grid using user-confirmed maximum spacing.
-- Gives every retained beacon 2–4 neighboring links.
-- Rejects diagonal links, X-shaped crossings, and crowded triangle repair clusters.
+- Uses the [six Bluetooth rules](references/bluetooth.md) with 8–10 m spacing, staggered narrow roads, dual-sided wide roads and separate floors.
+- Uses closed perimeter grids with 2–4 neighbors for UWB and designated grid interiors.
+- In orthogonal grids, rejects diagonal links, X-shaped crossings, and crowded triangle repair clusters.
 - Excludes toilets and every user-defined no-deployment area.
 - Writes beacon symbols, links, and Simplified-Chinese statistics to dedicated CAD layers.
 - Produces previews, JSON summaries, DWG/DXF deliverables, and audit results.
 
 ### Required confirmation before calculation
 
-The skill does not silently assume 30 m or 7 m. At the start of each project, confirm:
+At the start of a project, resolve these inputs once.
 
 1. Whether the project uses one beacon technology or a disjoint mixed-zone assignment.
-2. The maximum spacing for every active technology. UWB 30 m and Bluetooth 7 m are suggestions only.
+2. Bluetooth defaults to 8–10 m unless explicitly overridden. Confirm the UWB limit separately (30 m is a suggestion).
 3. The UWB, Bluetooth, or exclusion owner of every selected color, room, or closed polygon.
 4. The CAD-unit-to-metre relationship. Ask the user whenever scale cannot be established reliably.
 5. Toilets, roads, offices, warehouses, tanks, and any other excluded areas.
 
-Spacing may be shorter than the confirmed maximum, but never longer. Interior intervals should remain close to the maximum and should be shortened only for perimeter closure, narrow areas, corners, or obstacle avoidance.
+In grid areas spacing may be shorter than the confirmed maximum, but never longer. Interior intervals should remain close to the maximum and should be shortened only for perimeter closure, narrow areas, corners, or obstacle avoidance.
 
 ### DWG/DXF without a risk-color reference
 
@@ -203,7 +205,7 @@ If no local AutoCAD, ODA converter, or other DWG reader is available, export the
 
 ```text
 Use $place-location-beacons to process this DWG locally.
-Use Bluetooth in blue low-risk zones with a 7 m maximum spacing, and UWB in red, orange, and yellow zones with a 30 m maximum spacing.
+Use Bluetooth in blue low-risk zones with standard 8–10 m spacing, and UWB in red, orange, and yellow zones with a 30 m maximum spacing.
 Exclude toilets. Generate a preview and quantity summary before writing the DWG.
 ```
 
@@ -211,9 +213,9 @@ Exclude toilets. Generate a preview and quantity summary before writing the DWG.
 
 1. Confirm beacon technologies, zone ownership, spacing, exclusions, and CAD scale.
 2. Inspect DWG/DXF and optional PDF references locally.
-3. Generate a fully enclosed orthogonal grid, links, and quantity statistics.
-4. Validate maximum spacing, 2–4 node degree, exclusions, crossings, and complete coverage.
-5. Present a preview and wait for user approval.
+3. Apply the BL road, mounting and floor rules. Generate an enclosed grid only for grid areas.
+4. Check spacing and exclusions. Validate 2–4 node degree, crossings and complete coverage in grids.
+5. Present clean and numbered previews with the same map, legend and three-column summary. Wait for approval.
 6. Write layered results to a new DWG/DXF copy without overwriting the source.
 7. Reopen and audit beacon, label, link, and statistics counts.
 
@@ -241,11 +243,14 @@ place-location-beacons/
 ├── SKILL.md
 ├── agents/openai.yaml
 ├── references/
+│   ├── bluetooth.md
 │   ├── deployment-rules.md
 │   ├── field-notes-coal-plant-2026-09.md
 │   ├── intake-and-local-processing.md
 │   └── manual-zone-annotation.md
 ├── scripts/
+│   ├── bluetooth.py
+│   ├── render_preview.py
 │   ├── audit_beacons.lsp
 │   ├── export_dwg_texts.lsp
 │   ├── merge_beacon_plans.py
