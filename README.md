@@ -1,5 +1,18 @@
 # Place Location Beacons / 定位信标布点
 
+## 快速使用
+
+[单入口与 CAD 绑定示例](references/runner.md) · [高级 CAD 与网格交付](references/advanced-workflow.md)
+
+WorkBuddy、Codex 或其他支持本地脚本的助手都可使用。安装依赖后，按任务运行一条命令。已有信标清点和重新布点分别处理，程序统一给出任务、状态、数量和答复。未完成或需要分空间查看时，数量字段为空。请勿用文件名、候选数、旧结果或模型估算替代。
+
+```sh
+python3 scripts/run.py "图纸.dxf" --task 清点
+python3 scripts/run.py "图纸.dxf" --task 识图
+python3 scripts/run.py tests/survey_example.json --task BL
+python3 scripts/run.py tests/uwb_example.json --task UWB
+```
+
 ![蓝牙标准预览，使用虚构场站](images/bluetooth-preview.png)
 
 [UWB 模式、选址、复核与样例](references/uwb.md) · [蓝牙六条部署规则与固定图例](references/bluetooth.md) · [UWB 风险图示例](images/skill-preview.png)
