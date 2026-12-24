@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "答复": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "状态": {
+      "enum": [
+        "待核",
+        "已识别",
+        "已核所填项目",
+        "采样几何通过",
+        "未完成"
+      ]
+    },
+    "任务": {
+      "enum": [
+        "BL",
+        "UWB",
+        "混合",
+        "清点",
+        "识图",
+        "自动"
+      ]
+    },
+    "数量": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "结果": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "修复记录": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "错误": {
+      "type": "object",
+      "properties": {
+        "代码": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "字段": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "建议": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "代码",
+        "字段",
+        "建议"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "答复",
+    "状态",
+    "任务",
+    "数量",
+    "结果"
+  ],
+  "if": {
+    "properties": {
+      "状态": {
+        "const": "未完成"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "错误"
+    ],
+    "properties": {
+      "结果": {
+        "type": "null"
+      },
+      "数量": {
+        "type": "null"
+      }
+    }
+  },
+  "else": {
+    "not": {
+      "required": [
+        "错误"
+      ]
+    },
+    "properties": {
+      "结果": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "任务": {
+        "enum": [
+          "清点",
+          "识图",
+          "UWB",
+          "BL",
+          "混合"
+        ]
+      }
+    }
+  }
+}

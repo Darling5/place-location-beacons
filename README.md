@@ -2,6 +2,17 @@
 
 ## 快速使用
 
+[WorkBuddy](agents/workbuddy.md) · [DeepSeek 精简提示](agents/deepseek.md) · [通用助手与错误处理](agents/generic.md) · [六套合成图纸和标准结果](examples/README.md)
+
+更新后在技能根目录运行以下命令，安装新增的 jsonschema 依赖并逐套复算。Windows 可以将 python3 换成 python。
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 scripts/check_examples.py
+```
+
+输入和命令行响应在本机分别按[输入约束](schemas/input.schema.json)和[响应约束](schemas/response.schema.json)核对。仅需移除外围代码围栏或 JSON 尾逗号时，加 `--repair`，原文件保持不变。测量值、单位、安装条件与业务规则由用户确认。
+
 [单入口与 CAD 绑定示例](references/runner.md) · [高级 CAD 与网格交付](references/advanced-workflow.md)
 
 WorkBuddy、Codex 或其他支持本地脚本的助手都可使用。安装依赖后，按任务运行一条命令。已有信标清点和重新布点分别处理，程序统一给出任务、状态、数量和答复。未完成或需要分空间查看时，数量字段为空。请勿用文件名、候选数、旧结果或模型估算替代。

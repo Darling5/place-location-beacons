@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" width="1000" height="490">
+<rect width="1000" height="490" fill="white"/>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#163153">
+<text x="38" y="42" text-anchor="start" font-size="24" fill="#17375e" font-weight="700">01    蓝牙信标清点</text>
+<text x="962" y="40" text-anchor="end" font-size="15" fill="#49647e" font-weight="400">合成图纸   /   清点</text>
+<path d="M38 59 L962 59" stroke="#a8b7ca" stroke-width="1.5"/>
+<rect x="72" y="115" width="805" height="197" fill="#f5f8fc" stroke="#c4d1e1"/>
+<text x="88" y="143" text-anchor="start" font-size="14" fill="#17375e" font-weight="400">模型空间</text>
+<text x="598" y="292" text-anchor="middle" font-size="14" fill="#17375e" font-weight="400">113 与 112 重合，114 为近点</text>
+<text x="920" y="103" text-anchor="middle" font-size="13" fill="#17375e" font-weight="400">图例已排除</text>
+<path d="M600 230 L600 268" stroke="#a8b7ca" stroke-width="1.5"/>
+<g data-id="110" data-x="0.0" data-y="0.0"><circle cx="120.0" cy="218.0" r="13" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="120.0" y="221.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">BL</text>
+<text x="120.0" y="195.0" text-anchor="middle" font-size="12" fill="#17375e" font-weight="400">110</text>
+<g data-id="111" data-x="10.0" data-y="0.0"><circle cx="360.0" cy="218.0" r="13" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="360.0" y="221.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">BL</text>
+<text x="360.0" y="195.0" text-anchor="middle" font-size="12" fill="#17375e" font-weight="400">111</text>
+<path d="M600.0 218.0 L572.0 186.0" stroke="#a8b7ca" stroke-width="1.5"/>
+<g data-id="112" data-x="20.0" data-y="0.0"><circle cx="572.0" cy="186.0" r="13" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="572.0" y="189.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">BL</text>
+<text x="572.0" y="163.0" text-anchor="middle" font-size="13" fill="#17375e" font-weight="400">112</text>
+<path d="M602.4 218.0 L630.4 186.0" stroke="#a8b7ca" stroke-width="1.5"/>
+<g data-id="114" data-x="20.1" data-y="0.0"><circle cx="630.4" cy="186.0" r="13" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="630.4" y="189.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">BL</text>
+<text x="630.4" y="163.0" text-anchor="middle" font-size="13" fill="#17375e" font-weight="400">114</text>
+<g data-id="115" data-x="30.0" data-y="0.0"><circle cx="840.0" cy="218.0" r="13" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="840.0" y="221.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">BL</text>
+<text x="840.0" y="195.0" text-anchor="middle" font-size="12" fill="#17375e" font-weight="400">115</text>
+<rect x="0" y="410" width="1000" height="80" fill="#f2f6fb" stroke="#f2f6fb"/>
+<path d="M0 410 L1000 410" stroke="#1e4166" stroke-width="2"/>
+<text x="38" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">原始 7 个  /  排除图例 1 个</text>
+<text x="360" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">同中心多余 1 个</text>
+<text x="674" y="457" text-anchor="start" font-size="16" fill="#a83b2f" font-weight="700">暂计 5 个，近点保留</text>
+</g></svg>

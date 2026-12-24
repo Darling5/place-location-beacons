@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" width="1000" height="490">
+<rect width="1000" height="490" fill="white"/>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#163153">
+<text x="38" y="42" text-anchor="start" font-size="24" fill="#17375e" font-weight="700">03    TOF 二维选址</text>
+<text x="962" y="40" text-anchor="end" font-size="15" fill="#49647e" font-weight="400">合成图纸   /   UWB</text>
+<path d="M38 59 L962 59" stroke="#a8b7ca" stroke-width="1.5"/>
+<rect x="335" y="79" width="330" height="264" fill="#f5f8fc" stroke="#c4d1e1"/>
+<text x="500" y="326" text-anchor="middle" font-size="23" fill="#b94335" font-weight="700">×</text>
+<text x="522" y="325" text-anchor="start" font-size="13" fill="#b94335" font-weight="400">A4 排除</text>
+<g data-id="A1" data-x="0.0" data-y="0.0"><circle cx="335.0" cy="343.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="335.0" y="346.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="335.0" y="376.0" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">A1</text>
+<g data-id="A2" data-x="30.0" data-y="0.0"><circle cx="665.0" cy="343.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="665.0" y="346.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="665.0" y="376.0" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">A2</text>
+<g data-id="A3" data-x="15.0" data-y="24.0"><circle cx="500.0" cy="79.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="500.0" y="82.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="527.0" y="84.0" text-anchor="start" font-size="14" fill="#17375e" font-weight="400">A3</text>
+<rect x="0" y="410" width="1000" height="80" fill="#f2f6fb" stroke="#f2f6fb"/>
+<path d="M0 410 L1000 410" stroke="#1e4166" stroke-width="2"/>
+<text x="38" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">最少可视 3 台</text>
+<text x="360" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">剔除 A4  /  外伸仅 0.2 m</text>
+<text x="674" y="457" text-anchor="start" font-size="16" fill="#a83b2f" font-weight="700">选址 3 台，现场视距待测</text>
+</g></svg>

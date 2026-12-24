@@ -4,3 +4,4 @@ pdfplumber
 ezdxf
 scipy>=1.9
 shapely>=2.0
+jsonschema>=4.18,<5

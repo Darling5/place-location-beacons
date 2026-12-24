@@ -7,6 +7,12 @@ from pathlib import Path
 import sys
 
 
+if __package__:
+    from .contracts import InputError, clean, validate, diagnosis
+else:
+    from contracts import InputError, clean, validate, diagnosis
+
+
 def unique(pairs):
     obj = {}
     for k, v in pairs:
@@ -20,9 +26,10 @@ def invalid_number(v):
     raise ValueError("非法数值 " + v)
 
 
-def read(path):
+def read(path, repairs=None):
+    text = path.read_text(encoding="utf-8-sig")
     obj = json.loads(
-        path.read_text(encoding="utf-8-sig"),
+        clean(text, repairs) if repairs is not None else text,
         object_pairs_hook=unique,
         parse_constant=invalid_number,
     )
@@ -31,7 +38,7 @@ def read(path):
     return obj
 
 
-def workflow(path, rules=None, task="自动"):
+def workflow(path, rules=None, task="自动", repairs=None):
     if __package__:
         from .cad_inventory import open_drawing, inventory
         from .cad_survey import resolve, catalog
@@ -51,34 +58,59 @@ def workflow(path, rules=None, task="自动"):
         if not drawing or rules:
             raise ValueError("识图只接受单份 CAD 原图")
         return catalog(*open_drawing(path))
-    data = (read(rules) if rules else {}) if drawing else read(path)
+    data = (read(rules, repairs) if rules else {}) if drawing else read(path, repairs)
     if any(k in data for k in ("分图预览", "基站总数", "初排点数", "统计", "答复")):
         raise ValueError("检测到结果文件，请使用原始输入")
     choices = []
+    if "混合" in data:
+        choices.append("混合")
     if "区域" in data:
         choices.append("UWB")
     if "道路" in data or "点位" in data:
         choices.append("BL")
     if "块名映射" in data or "逐点确认" in data or (drawing and not data):
         choices.append("清点")
+    if not choices and task in ("BL", "UWB", "混合"):
+        choices.append(task)
     if len(choices) != 1:
-        raise ValueError("输入缺少任务依据或混用多种任务。请分开提供蓝牙道路或点位、UWB 区域、清点配置")
+        raise InputError(
+            "TASK", "$", "请提供蓝牙道路或点位、UWB 区域、清点配置中的一种，分区部署使用混合模板"
+        )
     mode = choices[0]
     if task not in ("自动", mode):
         raise ValueError(f"请求 {task}，输入只支持 {mode}。新布点请提供实测参数，不能拿现状清点替代")
     if not drawing and mode == "清点":
         raise ValueError("清点需提供 CAD 原图")
-    if mode in ("BL", "UWB"):
-        keys = {"项目名称", "楼梯", "底图标定"}
-        keys.update(
-            {"区域", "操作", "楼层障碍"}
-            if mode == "UWB"
-            else {"道路", "点位", "路口", "装置楼层", "最大间距_米", "建议间距下限_米"}
-        )
-        if drawing:
-            keys.update({"空间", "每图单位米", "比例复核依据"})
-        if extra := set(data) - keys:
-            raise ValueError("未识别的项目字段 " + ",".join(sorted(extra)))
+    validate(mode, data)
+    if not drawing:
+        # A handle without a drawing must not silently fall back to supplied XY values.
+        def check_binding(value):
+            if isinstance(value, list):
+                for item in value:
+                    check_binding(item)
+            elif isinstance(value, dict):
+                for k, v in value.items():
+                    if k in {
+                        "每图单位米",
+                        "空间",
+                        "边线图层",
+                        "位置句柄",
+                        "路径句柄",
+                        "轮廓句柄",
+                        "边线句柄",
+                        "中心线句柄",
+                        "墙线句柄",
+                    }:
+                        raise InputError("CAD", k, "请将原图作为输入并用 --rules 指定配置")
+                    check_binding(v)
+
+        check_binding(data)
+    if mode == "混合":
+        if __package__:
+            from .mixed import mixed
+        else:
+            from mixed import mixed
+        return mixed(data, *open_drawing(path)) if drawing else mixed(data, None, [])
     warnings = []
     if drawing:
         doc, warnings = open_drawing(path)
@@ -106,17 +138,10 @@ def workflow(path, rules=None, task="自动"):
             data = resolve(doc, data)
     if mode != "清点":
         if mode == "UWB":
-            if "操作" not in data:
-                raise ValueError("需明确 UWB 操作是选址还是复核，避免删减既有点")
             result = plan(data)
             result["数量"] = result["基站总数"]
             counts = f"{result['操作']} {result['基站总数']} 台，按采样点验证，现场视距及同步待实测。"
         else:
-            for road in data.get("道路", []):
-                if not {"名称", "净宽_米", "中心线_米"} <= road.keys():
-                    raise ValueError("道路需明确名称、净宽_米及中心线_米，或用 CAD 边线导入")
-                if isinstance(road["净宽_米"], bool):
-                    raise ValueError("净宽需为正数")
             result = survey(data)
             result["数量"] = result["初排点数"] or None
             counts = f"初排 {result['初排点数']} 个，待核道路不计入安装数量。"
@@ -135,13 +160,19 @@ def workflow(path, rules=None, task="自动"):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):
+            raise InputError("ARGS", "命令行", message)
+
+    ap = Parser(description=__doc__, allow_abbrev=False)
     ap.add_argument("input", type=Path)
     ap.add_argument("--rules", type=Path)
-    ap.add_argument("--task", choices=("自动", "识图", "清点", "BL", "UWB"), default="自动")
+    ap.add_argument("--task", choices=("自动", "识图", "清点", "BL", "UWB", "混合"), default="自动")
     ap.add_argument("--out", type=Path)
-    args = ap.parse_args()
+    ap.add_argument("--repair", action="store_true", help="仅修复 JSON 的外层围栏与尾逗号，原文件不变")
+    args = None
     try:
+        args = ap.parse_args()
         if __package__:
             from .outputs import staging
         else:
@@ -149,38 +180,31 @@ def main():
         dest = args.out or args.input.with_name(args.input.name + f".{args.task}.result.json")
         if dest.suffix.lower() != ".json":
             raise ValueError("结果必须为 JSON")
-        result = workflow(args.input, args.rules, args.task)
+        repairs = []
+        result = workflow(args.input, args.rules, args.task, repairs if args.repair else None)
+        reply = {k: result[k] for k in ("任务", "状态", "数量", "答复")}
+        reply["结果"] = str(dest)
+        if repairs:
+            reply["修复记录"] = result["修复记录"] = repairs
+        validate("response", reply)
         with staging([dest], [p for p in (args.input, args.rules) if p]) as (output,):
             output.write_text(
                 json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
             )
-        print(
-            json.dumps(
-                {
-                    "答复": result["答复"],
-                    "结果": str(dest),
-                    "状态": result["状态"],
-                    "任务": result["任务"],
-                    "数量": result["数量"],
-                },
-                ensure_ascii=False,
-            )
-        )
+        print(json.dumps(reply, ensure_ascii=False, allow_nan=False))
         return 0
     except Exception as exc:
+        info = diagnosis(exc)
         msg = f"缺少 {exc.name}，请安装 requirements.txt" if isinstance(exc, ImportError) else str(exc)
-        print(
-            json.dumps(
-                {
-                    "答复": "未完成｜" + msg + "。勿使用已有输出。",
-                    "状态": "未完成",
-                    "结果": None,
-                    "任务": args.task,
-                    "数量": None,
-                },
-                ensure_ascii=False,
-            )
-        )
+        reply = {
+            "答复": "未完成｜" + msg + "。勿使用已有输出。",
+            "状态": "未完成",
+            "结果": None,
+            "任务": args.task if args else "自动",
+            "数量": None,
+            "错误": info,
+        }
+        print(json.dumps(reply, ensure_ascii=False))
         return 2
 
 

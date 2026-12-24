@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" width="1000" height="490">
+<rect width="1000" height="490" fill="white"/>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#163153">
+<text x="38" y="42" text-anchor="start" font-size="24" fill="#17375e" font-weight="700">05    VTDOA 级联选址</text>
+<text x="962" y="40" text-anchor="end" font-size="15" fill="#49647e" font-weight="400">合成图纸   /   UWB</text>
+<path d="M38 59 L962 59" stroke="#a8b7ca" stroke-width="1.5"/>
+<path d="M100.0 222.0 L500.0 222.0" stroke="#11814a" stroke-width="2.5"/>
+<path d="M500.0 222.0 L900.0 222.0" stroke="#11814a" stroke-width="2.5"/>
+<text x="300" y="208" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">40 m</text>
+<text x="700" y="208" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">40 m</text>
+<g data-id="A1" data-x="0.0" data-y="0.0"><circle cx="100.0" cy="222.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="100.0" y="225.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="100.0" y="199.0" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">A1  L0</text>
+<g data-id="A2" data-x="40.0" data-y="0.0"><circle cx="500.0" cy="222.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="500.0" y="225.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="500.0" y="199.0" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">A2  L1</text>
+<g data-id="A3" data-x="80.0" data-y="0.0"><circle cx="900.0" cy="222.0" r="17" fill="#fff" stroke="#1455be" stroke-width="1.8"/></g>
+<text x="900.0" y="225.5" text-anchor="middle" font-size="10" fill="#1351aa" font-weight="700">UWB</text>
+<text x="900.0" y="199.0" text-anchor="middle" font-size="15" fill="#17375e" font-weight="400">A3  L2</text>
+<rect x="0" y="410" width="1000" height="80" fill="#f2f6fb" stroke="#f2f6fb"/>
+<path d="M0 410 L1000 410" stroke="#1e4166" stroke-width="2"/>
+<text x="38" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">Ch9  /  A1 为源站</text>
+<text x="360" y="457" text-anchor="start" font-size="16" fill="#17375e" font-weight="700">2 条同步链路  /  2 跳</text>
+<text x="674" y="457" text-anchor="start" font-size="16" fill="#a83b2f" font-weight="700">选址 3 台，级联限制待核</text>
+</g></svg>

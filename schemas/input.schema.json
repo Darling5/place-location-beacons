@@ -1,0 +1,874 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "xy": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "xyz": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "stair": {
+      "type": "object",
+      "properties": {
+        "点号": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "楼梯口附近": {
+          "type": "boolean"
+        },
+        "换层距离_米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "本层测点_米": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/xyz"
+          }
+        },
+        "异层测点_米": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/xyz"
+          }
+        },
+        "邻层已核全": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "点号"
+      ]
+    },
+    "BL": {
+      "type": "object",
+      "properties": {
+        "项目名称": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "道路": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "名称": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "净宽_米": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "安装横距_米": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "中心线_米": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/xy"
+                },
+                "minItems": 2
+              },
+              "独立起点": {
+                "type": "boolean"
+              },
+              "边线图层": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "边线句柄": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "uniqueItems": true
+              },
+              "中心线句柄": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "来源句柄": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "名称"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "中心线_米"
+                ]
+              },
+              {
+                "required": [
+                  "边线图层"
+                ]
+              },
+              {
+                "required": [
+                  "边线句柄"
+                ]
+              },
+              {
+                "required": [
+                  "中心线句柄"
+                ]
+              }
+            ],
+            "dependentRequired": {
+              "中心线_米": [
+                "净宽_米"
+              ],
+              "中心线句柄": [
+                "净宽_米"
+              ]
+            }
+          },
+          "minItems": 1
+        },
+        "点位": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "点号": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "类别": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "坐标_米": {
+                "$ref": "#/$defs/xy"
+              },
+              "地图": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "装置": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "楼层": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "minLength": 1
+              },
+              "安装备选": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "朝上": {
+                      "type": "boolean"
+                    },
+                    "朝内": {
+                      "type": "boolean"
+                    },
+                    "高度_厘米": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "朝上",
+                    "高度_厘米"
+                  ]
+                }
+              },
+              "换层": {
+                "enum": [
+                  "上口",
+                  "下口",
+                  "中部"
+                ]
+              },
+              "上行无遮挡": {
+                "type": "boolean"
+              },
+              "下行无遮挡": {
+                "type": "boolean"
+              },
+              "异层有遮挡": {
+                "type": "boolean"
+              },
+              "漏扫恢复": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "点号",
+              "类别",
+              "坐标_米"
+            ]
+          }
+        },
+        "路口": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "名称": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "宽度_米": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "点号": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "minItems": 1
+              },
+              "拐角_米": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/xy"
+                }
+              },
+              "容差_米": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "名称",
+              "宽度_米",
+              "点号"
+            ]
+          }
+        },
+        "装置楼层": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "装置": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "楼层": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "装置",
+              "楼层"
+            ]
+          }
+        },
+        "楼梯": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "下口": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "上口": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "下口",
+              "上口"
+            ]
+          }
+        },
+        "最大间距_米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "建议间距下限_米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "底图标定": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "地图": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "楼层": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "minLength": 1
+              },
+              "原点像素": {
+                "$ref": "#/$defs/xy"
+              },
+              "每米像素": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "地图",
+              "原点像素",
+              "每米像素"
+            ]
+          }
+        },
+        "空间": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "每图单位米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "比例复核依据": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "道路"
+          ]
+        },
+        {
+          "required": [
+            "点位"
+          ]
+        }
+      ]
+    },
+    "UWB": {
+      "type": "object",
+      "properties": {
+        "项目名称": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "操作": {
+          "enum": [
+            "选址",
+            "复核"
+          ]
+        },
+        "楼层障碍": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "墙线_米": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/xy"
+                  },
+                  "minItems": 2
+                },
+                "墙线句柄": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "轮廓_米": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/xy"
+                  },
+                  "minItems": 3
+                },
+                "轮廓句柄": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "底高_米": {
+                  "type": "number"
+                },
+                "顶高_米": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "墙线_米"
+                  ]
+                },
+                {
+                  "required": [
+                    "墙线句柄"
+                  ]
+                },
+                {
+                  "required": [
+                    "轮廓_米"
+                  ]
+                },
+                {
+                  "required": [
+                    "轮廓句柄"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "区域": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "名称": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "楼层": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "定位模式": {
+                "enum": [
+                  "TOF",
+                  "TDOA",
+                  "VTDOA"
+                ]
+              },
+              "定位维度": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "信道": {
+                "enum": [
+                  "Ch2",
+                  "Ch9"
+                ]
+              },
+              "有效范围_米": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 50
+              },
+              "采样步长_米": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "卡片高度_米": {
+                "type": "number",
+                "minimum": 0
+              },
+              "路径_米": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/xy"
+                },
+                "minItems": 2
+              },
+              "路径句柄": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "轮廓_米": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/xy"
+                },
+                "minItems": 3
+              },
+              "轮廓句柄": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "检查点_米": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/xyz"
+                },
+                "minItems": 1
+              },
+              "孔洞_米": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/xy"
+                  },
+                  "minItems": 3
+                }
+              },
+              "候选基站": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "点号": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "位置句柄": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "安装高度_米": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "坐标_米": {
+                      "$ref": "#/$defs/xyz"
+                    },
+                    "必选": {
+                      "type": "boolean"
+                    },
+                    "安装面": {
+                      "enum": [
+                        "非金属面",
+                        "金属支架",
+                        "细管道",
+                        "金属柱",
+                        "金属墙"
+                      ]
+                    },
+                    "外伸_米": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "设备高度_米": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "顶高_米": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "金属顶": {
+                      "type": "boolean"
+                    },
+                    "露天": {
+                      "type": "boolean"
+                    },
+                    "到顶例外说明": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "源同步基站": {
+                      "type": "boolean"
+                    },
+                    "上级点号": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "同步层级": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 7
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "点号"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "位置句柄"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "坐标_米"
+                      ]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "位置句柄": [
+                      "安装高度_米"
+                    ],
+                    "安装高度_米": [
+                      "位置句柄"
+                    ]
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "名称",
+              "楼层",
+              "定位模式",
+              "定位维度",
+              "候选基站"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "路径_米"
+                ]
+              },
+              {
+                "required": [
+                  "路径句柄"
+                ]
+              },
+              {
+                "required": [
+                  "轮廓_米"
+                ]
+              },
+              {
+                "required": [
+                  "轮廓句柄"
+                ]
+              },
+              {
+                "required": [
+                  "检查点_米"
+                ]
+              }
+            ],
+            "dependentRequired": {
+              "路径_米": [
+                "卡片高度_米"
+              ],
+              "路径句柄": [
+                "卡片高度_米"
+              ],
+              "轮廓_米": [
+                "卡片高度_米"
+              ],
+              "轮廓句柄": [
+                "卡片高度_米"
+              ]
+            },
+            "if": {
+              "properties": {
+                "定位模式": {
+                  "const": "VTDOA"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "信道"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "信道"
+                ]
+              }
+            }
+          },
+          "minItems": 1
+        },
+        "楼梯": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "下口": {
+                "$ref": "#/$defs/stair"
+              },
+              "上口": {
+                "$ref": "#/$defs/stair"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "下口",
+              "上口"
+            ]
+          }
+        },
+        "底图标定": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "楼层": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "原点像素": {
+                "$ref": "#/$defs/xy"
+              },
+              "每米像素": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "楼层",
+              "原点像素",
+              "每米像素"
+            ]
+          }
+        },
+        "空间": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "每图单位米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "比例复核依据": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "操作",
+        "区域"
+      ]
+    },
+    "清点": {
+      "type": "object",
+      "properties": {
+        "块名映射": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "BL",
+              "UWB"
+            ]
+          }
+        },
+        "逐点确认": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "保留",
+              "排除"
+            ]
+          }
+        },
+        "原图SHA256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "混合": {
+      "type": "object",
+      "properties": {
+        "空间": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "每图单位米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "比例复核依据": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "混合": {
+          "type": "object",
+          "properties": {
+            "BL": {
+              "$ref": "#/$defs/BL"
+            },
+            "UWB": {
+              "$ref": "#/$defs/UWB"
+            },
+            "蓝牙边界_米": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/xy"
+              },
+              "minItems": 3
+            },
+            "UWB边界_米": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/xy"
+              },
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "BL",
+            "UWB",
+            "蓝牙边界_米",
+            "UWB边界_米"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "混合"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/清点"
+    },
+    {
+      "$ref": "#/$defs/BL"
+    },
+    {
+      "$ref": "#/$defs/UWB"
+    },
+    {
+      "$ref": "#/$defs/混合"
+    }
+  ]
+}

@@ -117,7 +117,12 @@ def resolve(doc, source):
                 substitute(road, k, v)
             road["来源句柄"] = [e.dxf.handle for e in edges]
         elif "中心线句柄" in road:
-            substitute(road, "中心线_米", line(road.pop("中心线句柄")))
+            handle = road.pop("中心线句柄")
+            centerline = line(handle)
+            if handle.upper() in used:
+                raise ValueError("重复使用道路图元")
+            used.add(handle.upper())
+            substitute(road, "中心线_米", centerline)
     floors = set()
     for z in data.get("区域", []):
         if "轮廓句柄" in z or "路径句柄" in z or any("位置句柄" in a for a in z["候选基站"]):
