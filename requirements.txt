@@ -5,3 +5,7 @@ ezdxf
 scipy>=1.9
 shapely>=2.0
 jsonschema>=4.18,<5
+pypdfium2>=4.30
+opencv-python-headless>=4.10
+rapidocr==3.10.1
+onnxruntime>=1.20

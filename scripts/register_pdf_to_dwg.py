@@ -49,9 +49,11 @@ def load_dwg_texts(path: str):
     return items
 
 
-def load_pdf_words(path: str):
+def load_pdf_words(path: str, page: int = 1):
     with pdfplumber.open(path) as pdf:
-        words = pdf.pages[0].extract_words()
+        if not 1 <= page <= len(pdf.pages):
+            raise ValueError("PDF 页码超出范围")
+        words = pdf.pages[page - 1].extract_words()
     return [
         {
             "text": normalize(word["text"]),
@@ -100,7 +102,11 @@ def score(model, pdf_items, dwg_by_text, tolerance):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pdf", required=True)
-    parser.add_argument("--texts", required=True, help="Tab-separated entity export containing text and coordinates")
+    parser.add_argument("--page", type=int, default=1)
+    parser.add_argument("--dpi", type=int, default=72, help="匹配导出底图的 DPI，默认按 PDF 点坐标")
+    parser.add_argument(
+        "--texts", required=True, help="Tab-separated entity export containing text and coordinates"
+    )
     parser.add_argument("--out", required=True)
     parser.add_argument("--iterations", type=int, default=80000)
     parser.add_argument("--tolerance", type=float, required=True, help="CAD-unit landmark tolerance")
@@ -109,7 +115,12 @@ def main():
     parser.add_argument("--min-pdf-axis-span", type=float, default=75.0)
     args = parser.parse_args()
 
-    pdf_items = load_pdf_words(args.pdf)
+    pdf_items = load_pdf_words(args.pdf, args.page)
+    if not 72 <= args.dpi <= 400:
+        parser.error("渲染 DPI 必须在 72 至 400 之间")
+    for item in pdf_items:
+        item["x"] *= args.dpi / 72
+        item["y"] *= args.dpi / 72
     dwg_items = load_dwg_texts(args.texts)
     dwg_by_text = defaultdict(list)
     for item in dwg_items:
@@ -170,18 +181,19 @@ def main():
         failures.append(f"有效地标仅{len(unique_inliers)}个，至少需要{args.min_inliers}个")
     if len(unique_labels) < args.min_unique_labels:
         failures.append(f"独立文字仅{len(unique_labels)}种，至少需要{args.min_unique_labels}种")
-    if span_x < args.min_pdf_axis_span or span_y < args.min_pdf_axis_span:
+    if min(span_x, span_y) * 72 / args.dpi < args.min_pdf_axis_span:
         failures.append(
-            f"地标分布不足，PDF横向/纵向跨度为{span_x:.1f}/{span_y:.1f}，"
+            f"地标分布不足，PDF横向/纵向跨度为{span_x * 72 / args.dpi:.1f}/{span_y * 72 / args.dpi:.1f} 点，"
             f"均需至少{args.min_pdf_axis_span:.1f}"
         )
     if failures:
         raise SystemExit(
-            "配准质量不足：" + "；".join(failures)
-            + "。禁止按该模型计算，请补充地标或让用户确认比例。"
+            "配准质量不足：" + "；".join(failures) + "。禁止按该模型计算，请补充地标或让用户确认比例。"
         )
 
     payload = {
+        "page": args.page,
+        "dpi": args.dpi,
         "model": {"cr": model[0], "ci": model[1], "tr": model[2], "ti": model[3]},
         "scale": scale,
         "quality": {
@@ -205,15 +217,20 @@ def main():
     }
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
-    print(json.dumps({
-        "比例": scale,
-        "有效地标": len(unique_inliers),
-        "独立文字": len(unique_labels),
-        "PDF横向跨度": span_x,
-        "PDF纵向跨度": span_y,
-        "均方根误差": rms_error,
-        "状态": "通过",
-    }, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "比例": scale,
+                "有效地标": len(unique_inliers),
+                "独立文字": len(unique_labels),
+                "PDF横向跨度": span_x,
+                "PDF纵向跨度": span_y,
+                "均方根误差": rms_error,
+                "状态": "通过",
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":

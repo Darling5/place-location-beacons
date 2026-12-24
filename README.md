@@ -2,9 +2,9 @@
 
 ## 快速使用
 
-[WorkBuddy](agents/workbuddy.md) · [DeepSeek 精简提示](agents/deepseek.md) · [通用助手与错误处理](agents/generic.md) · [六套合成图纸和标准结果](examples/README.md)
+[WorkBuddy](agents/workbuddy.md) · [DeepSeek 精简提示](agents/deepseek.md) · [通用助手与错误处理](agents/generic.md) · [合成图纸与标准结果](examples/README.md)
 
-更新后在技能根目录运行以下命令，安装新增的 jsonschema 依赖并逐套复算。Windows 可以将 python3 换成 python。
+更新后在技能根目录运行以下命令，安装依赖并复算六套 CAD 样例。Windows 可以将 python3 换成 python。
 
 ```sh
 python3 -m pip install -r requirements.txt
@@ -12,6 +12,13 @@ python3 scripts/check_examples.py
 ```
 
 输入和命令行响应在本机分别按[输入约束](schemas/input.schema.json)和[响应约束](schemas/response.schema.json)核对。仅需移除外围代码围栏或 JSON 尾逗号时，加 `--repair`，原文件保持不变。测量值、单位、安装条件与业务规则由用户确认。
+
+JPG/JPEG、PNG 和多页 PDF 可直接[识图与初排](references/images.md)。程序先读尺寸，再用集装箱、汽车、车位和篮球场等平面符号交叉验证。每页单独输出每米像素、可信度和证据。缺少可靠比例时，补一条实长再排。可直接运行[图片示例](examples/07_images/README.md)。
+
+```sh
+python3 scripts/run.py "平面图.jpg" --task 识图 --preview "标定证据.png"
+python3 scripts/run.py "图册.pdf" --task 识图 --out "各页比例.json"
+```
 
 [单入口与 CAD 绑定示例](references/runner.md) · [高级 CAD 与网格交付](references/advanced-workflow.md)
 

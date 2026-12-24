@@ -24,7 +24,11 @@ When no risk-color PDF, image, or marked deployment reference is available, reso
 
 Recommend manual annotation using [manual-zone-annotation.md](manual-zone-annotation.md). Explain that local automatic interpretation of an unmarked CAD plan commonly takes about two hours and still needs manual review. Do not begin that long process until the user chooses it.
 
-## Drawing scale gate
+## Image-only intake
+
+For JPG, PNG and PDF, first run [per-page local calibration](images.md). Read the scale decision before asking for a length. Estimates can support provisional previews only. Never use them to declare CAD coordinates.
+
+## CAD scale gate
 
 Determine scale locally from reliable evidence in this order:
 
@@ -54,7 +58,7 @@ When no local DWG reader is available:
 1. Do not use an online DWG converter.
 2. Ask the user to export the DWG to ASCII DXF locally on an approved internal workstation.
 3. Continue locally from DXF when a local DXF parser or CAD program is available.
-4. If only a PDF remains, ask the user to confirm scale and produce only a preview and quantity estimate. Clearly state that CAD-coordinate writing and layered DWG delivery are not complete.
+4. For an image or PDF, run local calibration and request a known span only if needed for a provisional preview. Clearly state that CAD-coordinate writing and layered DWG delivery are not complete.
 5. If neither CAD geometry nor reliable scale is available, stop and request the missing local export or scale confirmation.
 
 ## Approval boundary

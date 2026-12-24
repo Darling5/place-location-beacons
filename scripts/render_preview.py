@@ -62,6 +62,9 @@ def summary(plans):
         "信标类型：" + ("蓝牙（BL）" if types == ["BL"] else " / ".join(types)),
     ]
     middle = [f"信标总数：{len(points)} 个"]
+    split_counts = len(types) > 1 and plans[0].get("图片初排")
+    if split_counts:
+        middle = [f"{p['信标类型']} 初排 {len(p['参考图点位'])} " + ("台" if p["信标类型"] == "UWB" else "个") for p in plans]
     right = ["各区域点位数量"]
     if "BL" in types:
         bl = plans[types.index("BL")]
@@ -105,7 +108,7 @@ def summary(plans):
         kind = plan["信标类型"]
         if "定位方案" in plan:
             middle.append(f"同步链路：{len(plan['连线'])} 条")
-        elif len(plans) > 1 or kind == "UWB":
+        elif not split_counts and (len(plans) > 1 or kind == "UWB"):
             middle.append(f"{kind}：{len(plan['参考图点位'])} 个，连线 {len(plan.get('连线', []))} 条")
         if kind == "UWB" and "间距上限_毫米" in plan:
             middle.append(f"UWB 间距上限：{plan['间距上限_毫米'] / 1000:g} 米")
@@ -223,7 +226,8 @@ def _draw(image, plans, preview, numbered=None):
         draw.text((u + size(18), y - size(6)), "米", INK, font(size(10)), anchor="lb")
     # Keep both legends outside the plan. Risk drawings retain their own legend.
     measured = "定位方案" in plans[0]
-    legend = [("BL", "蓝牙信标"), ("UWB", "UWB 基站" if measured else "UWB 信标")]
+    mixed_measured = len(plans)>1 and any("定位方案" in p for p in plans)
+    legend = [("BL", "蓝牙信标"), ("UWB", "UWB 基站" if measured or mixed_measured else "UWB 信标")]
     legend = [(k, v) for k, v in legend if any(p["信标类型"] == k for p in plans)]
     if any(row[3] for row in layers):
         legend.append(("UWB", "换层基站") if measured else ("BL", "换层候选"))
@@ -234,7 +238,7 @@ def _draw(image, plans, preview, numbered=None):
     y = height + size(26 + len(legend) * 29)
     if not measured or plans[0].get("连线"):
         draw.line((size(1049), y, size(1067), y), GREEN, size(1.6))
-        draw.text((size(1076), y), "同步链路" if measured else "相邻点位示意线", INK, font(size(13)), anchor="lm")
+        draw.text((size(1076), y), "蓝牙间距示意 / UWB 同步链路" if mixed_measured else ("同步链路" if measured else "相邻点位示意线"), INK, font(size(13)), anchor="lm")
     if plans[0].get("底图类型") == "布点分区":
         draw.text((size(1407), height + size(13)), "布点区域图例", INK, font(size(14)), anchor="mm")
         for i, (name, color) in enumerate(ZONE_COLORS.items()):
@@ -257,8 +261,9 @@ def _draw(image, plans, preview, numbered=None):
         for x, y, kind, switch, key in layers:
             r = size((5.4 if kind == "BL" else 7.4) + (2 if switch else 0))
             boxes.rectangle((x - r, y - r, x + r, y + r), fill=1)
+        large_labels = measured or plans[0].get("图片初排")
         for x, y, kind, switch, key in layers:
-            label = font(size(12 if measured else 5.5))
+            label = font(size(12 if large_labels else 5.5))
             if key in levels:
                 key += f"  L{levels[key]}"
             stroke = size(0.65)
@@ -289,7 +294,7 @@ def _draw(image, plans, preview, numbered=None):
                     (-r, -r / 2),
                 ]
             )
-            if measured:
+            if large_labels:
                 offsets = [(0, -20), (0, 20), (-37, -18), (37, -18), (-37, 18), (37, 18), *offsets]
             for dx, dy in offsets:
                 pos = x + dx * unit, y + dy * unit

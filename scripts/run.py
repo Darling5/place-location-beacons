@@ -1,4 +1,4 @@
-"""One local entry for CAD inventory, measured BL and measured UWB. Print one response."""
+"""Local CAD inventory, image calibration and BL/UWB planning. Print one response."""
 
 import argparse
 import hashlib
@@ -38,19 +38,28 @@ def read(path, repairs=None):
     return obj
 
 
-def workflow(path, rules=None, task="自动", repairs=None):
+IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".pdf"}
+
+
+def workflow(path, rules=None, task="自动", repairs=None, *, page=None, dpi=None):
+    if path.suffix.lower() in IMAGE_TYPES:
+        if __package__:
+            from .image_plan import image_workflow
+        else:
+            from image_plan import image_workflow
+        return image_workflow(
+            path, read(rules, repairs) if rules else {}, task, page, 144 if dpi is None else dpi
+        )
+    if page is not None or dpi is not None:
+        raise InputError("PAGE", "--page", "仅图像或 PDF 接受页码与分辨率参数")
     if __package__:
         from .cad_inventory import open_drawing, inventory
         from .cad_survey import resolve, catalog
-        from .plan_bluetooth import survey
-        from .plan_uwb import plan
     else:
         from cad_inventory import open_drawing, inventory
         from cad_survey import resolve, catalog
-        from plan_bluetooth import survey
-        from plan_uwb import plan
     if path.suffix.lower() not in (".dwg", ".dxf", ".json"):
-        raise ValueError("需要 DWG、DXF 或实测 JSON。截图和 PDF 无法直接确定比例、安装位置及遮挡")
+        raise ValueError("请提供 DWG、DXF、实测 JSON、JPG、PNG 或 PDF")
     drawing = path.suffix.lower() != ".json"
     if not drawing and rules:
         raise ValueError("实测 JSON 不需要第二份配置")
@@ -137,16 +146,8 @@ def workflow(path, rules=None, task="自动", repairs=None):
         else:
             data = resolve(doc, data)
     if mode != "清点":
-        if mode == "UWB":
-            result = plan(data)
-            result["数量"] = result["基站总数"]
-            counts = f"{result['操作']} {result['基站总数']} 台，按采样点验证，现场视距及同步待实测。"
-        else:
-            result = survey(data)
-            result["数量"] = result["初排点数"] or None
-            counts = f"初排 {result['初排点数']} 个，待核道路不计入安装数量。"
-            if not result["初排点数"]:
-                counts = "未形成可用点列，请先核对待核道路。"
+        result = calculate(mode, data)
+        counts = summary(mode, result)
         if drawing:
             result["解析输入"] = data
             if warnings:
@@ -159,6 +160,31 @@ def workflow(path, rules=None, task="自动", repairs=None):
     return result
 
 
+def calculate(mode, data):
+    if __package__:
+        from .plan_bluetooth import survey
+        from .plan_uwb import plan
+    else:
+        from plan_bluetooth import survey
+        from plan_uwb import plan
+    if mode == "UWB":
+        result = plan(data)
+        result["数量"] = result["基站总数"]
+    else:
+        result = survey(data)
+        result["数量"] = result["初排点数"] or None
+    result["任务"] = mode
+    return result
+
+
+def summary(mode, result):
+    if mode == "UWB":
+        return f"{result['操作']} {result['基站总数']} 台，按采样点验证，现场视距及同步待实测。"
+    if not result["初排点数"]:
+        return "未形成可用点列，请先核对待核道路。"
+    return f"初排 {result['初排点数']} 个，待核道路不计入安装数量。"
+
+
 def main():
     class Parser(argparse.ArgumentParser):
         def error(self, message):
@@ -169,6 +195,11 @@ def main():
     ap.add_argument("--rules", type=Path)
     ap.add_argument("--task", choices=("自动", "识图", "清点", "BL", "UWB", "混合"), default="自动")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--page", type=int, help="PDF 页码，从 1 开始")
+    ap.add_argument("--dpi", type=int, help="PDF 渲染精度，默认 144")
+    ap.add_argument("--base-image", type=Path, help="另存校正方向后的像素底图")
+    ap.add_argument("--preview", type=Path, help="证据图或点位预览 PNG")
+    ap.add_argument("--numbered", type=Path, help="另存编号版 PNG")
     ap.add_argument("--repair", action="store_true", help="仅修复 JSON 的外层围栏与尾逗号，原文件不变")
     args = None
     try:
@@ -181,13 +212,30 @@ def main():
         if dest.suffix.lower() != ".json":
             raise ValueError("结果必须为 JSON")
         repairs = []
-        result = workflow(args.input, args.rules, args.task, repairs if args.repair else None)
+        images = [args.base_image, args.preview, args.numbered]
+        if any(images) and (
+            args.input.suffix.lower() not in IMAGE_TYPES
+            or any(p.suffix.lower() != ".png" for p in images if p)
+        ):
+            raise InputError("ARGS", "--preview", "图片或 PDF 输入可另存 PNG")
+        if args.numbered and not args.preview:
+            raise InputError("ARGS", "--numbered", "请同时指定 --preview")
+        result = workflow(
+            args.input, args.rules, args.task, repairs if args.repair else None, page=args.page, dpi=args.dpi
+        )
         reply = {k: result[k] for k in ("任务", "状态", "数量", "答复")}
         reply["结果"] = str(dest)
         if repairs:
             reply["修复记录"] = result["修复记录"] = repairs
         validate("response", reply)
-        with staging([dest], [p for p in (args.input, args.rules) if p]) as (output,):
+        with staging([*images, dest], [p for p in (args.input, args.rules) if p]) as (*temp, output):
+            if any(images):
+                if __package__:
+                    from .image_plan import export_views
+                else:
+                    from image_plan import export_views
+                export_views(args.input, result, *temp)
+                result["输出图片"] = {key: str(p) for key, p in zip(("底图", "预览", "编号图"), images) if p}
             output.write_text(
                 json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
             )

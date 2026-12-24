@@ -1,4 +1,4 @@
 interface:
   display_name: "定位信标全覆盖布点"
-  short_description: "本地处理私密CAD，支持单一或分区混合信标部署与中文交付"
-  default_prompt: "使用 $place-location-beacons 在本地处理图纸，先用 scripts/run.py 区分识图、清点和新布点。只引用程序本次给出的答复，资料不全列待核。蓝牙按六条规则默认 8–10 米，UWB 按 TOF、TDOA 或 VTDOA 核查可视数量、定位几何、同步与换层。用标准图例和三栏统计输出简洁版与编号版。"
+  short_description: "本地识别 CAD、JPG、PNG 和 PDF，支持单一或分区混合信标部署与中文交付"
+  default_prompt: "使用 $place-location-beacons 在本地处理图纸，先用 scripts/run.py 区分识图、清点和新布点。图片先查尺寸与参照物，逐页验证比例。只引用程序本次给出的答复，资料不全列待核。蓝牙按六条规则默认 8–10 米，UWB 按 TOF、TDOA 或 VTDOA 核查可视数量、定位几何、同步与换层。用标准图例和三栏统计输出简洁版与编号版。"

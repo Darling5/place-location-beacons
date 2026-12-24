@@ -855,6 +855,96 @@
       "required": [
         "混合"
       ]
+    },
+    "图片": {
+      "type": "object",
+      "properties": {
+        "OCR": {
+          "type": "boolean"
+        },
+        "标定线": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "端点_像素": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/xy"
+                }
+              },
+              "长度_米": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "端点_像素",
+              "长度_米"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "参照物": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "端点_像素": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/xy"
+                }
+              },
+              "类别": {
+                "enum": [
+                  "20英尺集装箱",
+                  "40英尺集装箱",
+                  "小汽车",
+                  "停车位",
+                  "篮球场"
+                ]
+              },
+              "方向": {
+                "enum": [
+                  "长",
+                  "宽"
+                ]
+              }
+            },
+            "required": [
+              "端点_像素",
+              "类别",
+              "方向"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "规划": {
+          "type": "object",
+          "minProperties": 1
+        },
+        "页码": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "图幅_像素": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "oneOf": [
@@ -869,6 +959,10 @@
     },
     {
       "$ref": "#/$defs/混合"
+    },
+    {
+      "$ref": "#/$defs/图片",
+      "minProperties": 1
     }
   ]
 }

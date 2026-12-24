@@ -26,23 +26,29 @@ def module_available(name: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="本地信标布点能力预检（不联网）")
-    parser.add_argument("--drawing", help="本地DWG或DXF路径")
+    parser.add_argument("--drawing", help="本地 DWG、DXF、JPG、PNG 或 PDF 路径")
     parser.add_argument("--reference", help="本地PDF或图片参考路径")
     parser.add_argument("--uwb", action="store_true", help="检查实测 UWB 选址依赖")
     args = parser.parse_args()
 
-    autocad_core = shutil.which("accoreconsole.exe") or first_existing([
-        r"C:\Program Files\Autodesk\AutoCAD *\accoreconsole.exe",
-        r"C:\Program Files\Autodesk\AutoCAD *\**\accoreconsole.exe",
-    ])
-    oda = shutil.which("ODAFileConverter.exe") or first_existing([
-        r"C:\Program Files\ODA\**\ODAFileConverter.exe",
-        r"C:\Program Files\ODAFileConverter\ODAFileConverter.exe",
-        r"C:\Program Files (x86)\ODA\**\ODAFileConverter.exe",
-    ])
-    pdftoppm = shutil.which("pdftoppm") or first_existing([
-        str(Path.home() / ".cache/codex-runtimes/**/native/poppler/**/pdftoppm.exe"),
-    ])
+    autocad_core = shutil.which("accoreconsole.exe") or first_existing(
+        [
+            r"C:\Program Files\Autodesk\AutoCAD *\accoreconsole.exe",
+            r"C:\Program Files\Autodesk\AutoCAD *\**\accoreconsole.exe",
+        ]
+    )
+    oda = shutil.which("ODAFileConverter.exe") or first_existing(
+        [
+            r"C:\Program Files\ODA\**\ODAFileConverter.exe",
+            r"C:\Program Files\ODAFileConverter\ODAFileConverter.exe",
+            r"C:\Program Files (x86)\ODA\**\ODAFileConverter.exe",
+        ]
+    )
+    pdftoppm = shutil.which("pdftoppm") or first_existing(
+        [
+            str(Path.home() / ".cache/codex-runtimes/**/native/poppler/**/pdftoppm.exe"),
+        ]
+    )
 
     drawing = Path(args.drawing).resolve() if args.drawing else None
     reference = Path(args.reference).resolve() if args.reference else None
@@ -67,18 +73,20 @@ def main() -> int:
         try:
             from scipy.optimize import milp
             from shapely import contains_xy, prepare
+
             if not all(callable(f) for f in (milp, contains_xy, prepare)):
                 raise ImportError
         except (ImportError, OSError):
             issues.append("实测 UWB 需要可用的 SciPy >= 1.9 和 Shapely >= 2.0")
             actions.append("使用当前 Python 环境安装 requirements.txt 中的依赖")
 
-    if reference_ext == ".pdf":
-        missing = [name for name in ("pdfplumber", "PIL", "numpy", "scipy") if not module_available(name)]
-        if not pdftoppm:
-            missing.append("pdftoppm")
+    if {reference_ext, drawing_ext} & {".pdf", ".png", ".jpg", ".jpeg"}:
+        names = ["PIL", "cv2", "numpy", "scipy", "rapidocr", "onnxruntime"]
+        if ".pdf" in (drawing_ext, reference_ext):
+            names.extend(["pdfplumber", "pypdfium2"])
+        missing = [name for name in names if not module_available(name)]
         if missing:
-            issues.append("PDF本地处理依赖缺失：" + "、".join(missing))
+            issues.append("图像本地处理依赖缺失：" + "、".join(missing))
             actions.append("仅在本机安装缺失依赖，不得上传PDF到在线工具")
 
     payload = {
@@ -95,6 +103,7 @@ def main() -> int:
             "shapely": module_available("shapely"),
             "Pillow": module_available("PIL"),
             "pdfplumber": module_available("pdfplumber"),
+            **{k: module_available(k) for k in ("pypdfium2", "cv2", "rapidocr", "onnxruntime")},
         },
         "状态": "可在本机继续" if not issues else "需要本地补充条件",
         "问题": issues,
