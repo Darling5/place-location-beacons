@@ -279,13 +279,20 @@ def export_views(path, result, base, preview, numbered):
     canvas = Image.new("RGB", (width, im.height + size * 5), "white")
     canvas.paste(im)
     draw = ImageDraw.Draw(canvas)
-    occupied = []
+    # Keep the original printed dimensions legible for manual verification.
+    occupied = [hint["文字框_像素"] for hint in sheet["尺寸文字"]]
 
     def tag(x, y, text, color, bottom=None):
         f = font(size)
         span = draw.textlength(text, font=f) + 16
         x = min(max(3, x), width - span - 4)
-        for yy in (y - size * 2, y - size * 4, (bottom or y) + 5, (bottom or y) + size * 2):
+        for yy in (
+            y - size * 2,
+            y - size * 4,
+            y - size * 6,
+            (bottom or y) + size * 2,
+            (bottom or y) + size * 4,
+        ):
             if yy < 0 or yy + size * 1.6 >= im.height:
                 continue
             if all(x + span < l or x > r or yy + size * 1.6 < t or yy > b for l, t, r, b in occupied):

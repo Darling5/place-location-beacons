@@ -46,7 +46,7 @@ def test_symbols_without_dimensions(yard, file):
     assert sheet["色区"][0]["编号"] == "蓝1"
 
 
-def test_pdf_pages_use_independent_scales_with_offline_ocr(yard, monkeypatch):
+def test_pdf_pages_use_independent_scales_with_offline_ocr(yard, monkeypatch, tmp_path):
     import socket
 
     def block(*args, **kwargs):
@@ -58,6 +58,16 @@ def test_pdf_pages_use_independent_scales_with_offline_ocr(yard, monkeypatch):
     assert second["比例"]["每米像素"] == pytest.approx(10, rel=0.015)
     assert second["比例"]["允许初排"] and second["比例"]["采纳数"] == 2
     assert second["比例"]["证据"][0]["来源"] == "本机OCR"
+    from scripts.image_plan import export_views
+
+    base, proof = tmp_path / "page.png", tmp_path / "proof.png"
+    export_views(
+        yard / "two-pages.pdf", {"页面": [second], "渲染DPI": 144, "任务": "识图"}, base, proof, None
+    )
+    with Image.open(base) as src, Image.open(proof) as out:
+        for x, y in [(230, 180), (845, 485)]:
+            box = (x - 52, y - 52, x + 52, y - 20)
+            assert src.crop(box).tobytes() == out.crop(box).tobytes()
     assert printed_scale([("SCALE", [], "PDF"), ("1:500", [], "PDF")], 144)[0]["每米像素"] == pytest.approx(
         144 / 0.0254 / 500
     )
