@@ -5,7 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
+
+if __package__:
+    from .bluetooth import MAX_SPACING, MIN_SPACING
+else:
+    from bluetooth import MAX_SPACING, MIN_SPACING
 
 
 VALID_TYPES = {"UWB", "BL"}
@@ -45,12 +51,18 @@ def main() -> int:
         active_types.add(beacon)
         if beacon not in VALID_TYPES:
             errors.append(f"方案{index}信标类型无效：{beacon}")
+        if beacon == "BL":
+            item.setdefault("最大间距_米", MAX_SPACING)
         try:
             spacing = float(item.get("最大间距_米"))
-            if spacing <= 0:
+            if not math.isfinite(spacing) or spacing <= 0 or isinstance(item["最大间距_米"], bool):
                 raise ValueError
+            if beacon == "BL":
+                low = float(item.setdefault("建议间距下限_米", min(MIN_SPACING, spacing)))
+                if not 0 < low <= spacing:
+                    errors.append(f"方案{index}建议间距下限需为正数且不大于最大间距")
         except (TypeError, ValueError):
-            errors.append(f"方案{index}缺少有效的最大间距_米")
+            errors.append(f"方案{index}缺少有效的间距参数")
         selector_count = 0
         for key in SELECTOR_KEYS:
             values = item.get(key, [])

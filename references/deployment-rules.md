@@ -2,17 +2,18 @@
 
 ## Beacon mode
 
-- Obtain explicit user confirmation of single-type or zone-assigned deployment, every active type's maximum spacing, and the exact color/room mapping before calculation. Treat 30 m for UWB and 7 m for Bluetooth as common values to confirm, not automatic defaults.
+- Confirm deployment mode and exact color/room ownership. Follow [Bluetooth rules](bluetooth.md) for BL, including in mixed projects. Default spacing is 8–10 m. Confirm the UWB limit separately.
 - A room or continuous deployment zone uses one positioning technology only. A project may use both technologies when their zones are disjoint.
 - Valid modes are UWB (`UWB`) and Bluetooth (`BL`).
 - Never deploy UWB and Bluetooth together in the same room.
 - Valid mixed example: blue low-risk areas use `BL`; red, orange, and yellow areas use `UWB`.
 - Reject any color, room, polygon, point, symbol safety area, or link assigned to both technologies.
 
-## Spacing and network
+## Spacing and network for orthogonal grid areas only
+
+The next two sections apply to UWB and explicitly designated grid interiors. For BL roads, intersections, stairs and floor changes use the six BL rules, including staggered road measurements.
 
 - Common UWB maximum spacing to confirm: 30 m.
-- Common Bluetooth maximum spacing to confirm: 7 m.
 - Use the confirmed project value even when it differs from the common value.
 - Spacing may be shorter but must never exceed the limit.
 - Use the maximum spacing for ordinary interior rows and columns. Shorter spacing is an edge/closure/obstacle exception, not a global planning target.
@@ -47,6 +48,6 @@
 - In mixed projects, keep UWB and BL on their own beacon, link, and type-specific statistics layers in the same DWG/DXF.
 - UWB symbol: circle with centered `UWB` text.
 - Bluetooth symbol: circle with centered `BL` text.
-- Store a framed information summary in the drawing and preview: beacon type, included/excluded colors, region count, closed-perimeter count, total beacons, links, spacing limit, actual maximum link, node-degree range, and per-region beacon counts.
+- Use the shared preview renderer. In grid plans store a framed information summary in the drawing and preview: beacon type, included/excluded colors, region count, closed-perimeter count, total beacons, links, spacing limit, actual maximum link, node-degree range, and per-region beacon counts.
 - Use Simplified Chinese for visible output text, preview annotations, counts, summaries, JSON/audit fields, and delivery notes. Internal documentation and code may remain in English. Preserve standard technical abbreviations (`UWB`, `BL`, DWG/DXF) and fixed layer identifiers.
 - Deliver the result as layered DWG and/or DXF while preserving the original file.

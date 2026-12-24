@@ -2,19 +2,19 @@
 
 ## Mandatory first confirmation
 
-Before reading, measuring, planning, or counting a new project, obtain explicit user confirmation of:
+Before planning a new project, resolve the following from the request and any existing confirmations. Counting existing symbols or restyling a plan requires no new deployment parameters.
 
 1. Deployment mode: a single technology for the whole project, or a zone mapping that can use both technologies.
 2. Exact beacon ownership for every color, room, or polygon. Each room or continuous zone must have exactly one owner.
-3. Maximum spacing for every active technology. Present 30 m for UWB and 7 m for Bluetooth only as common values, never as silently accepted defaults.
+3. Confirm the UWB limit if applicable (30 m is a suggestion). Apply the [BL default of 8–10 m](bluetooth.md) unless explicitly overridden.
 
-If the first request already states all assignments and spacing values, repeat them back and ask the user to confirm before calculation. Do not generate a provisional count while waiting.
+Ask only for missing inputs. Report unverified floor layouts and site conditions as pending checks.
 
 Ask about selected and excluded regions when they are not already unambiguous. A valid special case is blue low-risk areas=`BL` and all other selected risk colors=`UWB`; never deploy both beacon types in one room.
 
 ## DWG/DXF-only intake
 
-When no risk-color PDF, image, or marked deployment reference is available, stop and ask:
+When no risk-color PDF, image, or marked deployment reference is available, resolve any missing items:
 
 1. Which rooms require deployment, and whether each uses UWB, BL, or no beacon.
 2. Which equipment areas require deployment, and whether each uses UWB, BL, or no beacon.
