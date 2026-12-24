@@ -41,7 +41,15 @@ def read(path, repairs=None):
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".pdf"}
 
 
-def workflow(path, rules=None, task="自动", repairs=None, *, page=None, dpi=None):
+def workflow(
+    path, rules=None, task="自动", repairs=None, *, page=None, dpi=None, beta_scene=False, media=None
+):
+    if beta_scene:
+        if __package__:
+            from .scene_plan import scene_workflow
+        else:
+            from scene_plan import scene_workflow
+        return scene_workflow(path, read(rules, repairs) if rules else {}, task, page, dpi, media)
     if path.suffix.lower() in IMAGE_TYPES:
         if __package__:
             from .image_plan import image_workflow
@@ -194,6 +202,8 @@ def main():
     ap.add_argument("input", type=Path)
     ap.add_argument("--rules", type=Path)
     ap.add_argument("--task", choices=("自动", "识图", "清点", "BL", "UWB", "混合"), default="自动")
+    ap.add_argument("--vision-dir", type=Path, help="内测识图可选本机 Qwen2.5-VL 权重目录")
+    ap.add_argument("--beta-scene", action="store_true", help="内测场景识别与布点")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--page", type=int, help="PDF 页码，从 1 开始")
     ap.add_argument("--dpi", type=int, help="PDF 渲染精度，默认 144")
@@ -208,20 +218,32 @@ def main():
             from .outputs import staging
         else:
             from outputs import staging
-        dest = args.out or args.input.with_name(args.input.name + f".{args.task}.result.json")
+        dest = args.out or args.input.with_name(
+            args.input.name + (".scene" if args.beta_scene else "") + f".{args.task}.result.json"
+        )
         if dest.suffix.lower() != ".json":
             raise ValueError("结果必须为 JSON")
         repairs = []
         images = [args.base_image, args.preview, args.numbered]
         if any(images) and (
-            args.input.suffix.lower() not in IMAGE_TYPES
+            (not args.beta_scene and args.input.suffix.lower() not in IMAGE_TYPES)
             or any(p.suffix.lower() != ".png" for p in images if p)
         ):
             raise InputError("ARGS", "--preview", "图片或 PDF 输入可另存 PNG")
         if args.numbered and not args.preview:
             raise InputError("ARGS", "--numbered", "请同时指定 --preview")
+        if args.vision_dir and (not args.beta_scene or args.task not in ("自动", "识图") or not args.preview):
+            raise InputError("ARGS", "--vision-dir", "视觉复核须同时使用 --beta-scene --task 识图 --preview")
+        media = {}
         result = workflow(
-            args.input, args.rules, args.task, repairs if args.repair else None, page=args.page, dpi=args.dpi
+            args.input,
+            args.rules,
+            args.task,
+            repairs if args.repair else None,
+            page=args.page,
+            dpi=args.dpi,
+            beta_scene=args.beta_scene,
+            media=media,
         )
         reply = {k: result[k] for k in ("任务", "状态", "数量", "答复")}
         reply["结果"] = str(dest)
@@ -229,12 +251,30 @@ def main():
             reply["修复记录"] = result["修复记录"] = repairs
         validate("response", reply)
         with staging([*images, dest], [p for p in (args.input, args.rules) if p]) as (*temp, output):
-            if any(images):
+            if any(images) and args.beta_scene:
+                if __package__:
+                    from .scene_plan import export_scene
+                else:
+                    from scene_plan import export_scene
+                export_scene(media, result, *temp)
+                if args.vision_dir:
+                    from PIL import Image
+
+                    if __package__:
+                        from .scene_vision import infer
+                    else:
+                        from scene_vision import infer
+                    with Image.open(temp[1]) as evidence:
+                        result["视觉复核"] = infer(args.vision_dir, evidence, result)
+                    result["答复"] += "已生成本地视觉模型建议，详见结果。"
+                    reply["答复"] = result["答复"]
+            elif any(images):
                 if __package__:
                     from .image_plan import export_views
                 else:
                     from image_plan import export_views
                 export_views(args.input, result, *temp)
+            if any(images):
                 result["输出图片"] = {key: str(p) for key, p in zip(("底图", "预览", "编号图"), images) if p}
             output.write_text(
                 json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
@@ -244,6 +284,8 @@ def main():
     except Exception as exc:
         info = diagnosis(exc)
         msg = f"缺少 {exc.name}，请安装 requirements.txt" if isinstance(exc, ImportError) else str(exc)
+        if isinstance(exc, ImportError) and exc.name in ("transformers", "torch"):
+            msg = "可选视觉复核需安装 requirements-vision.txt 中的依赖"
         reply = {
             "答复": "未完成｜" + msg + "。勿使用已有输出。",
             "状态": "未完成",

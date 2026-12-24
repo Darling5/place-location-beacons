@@ -1,5 +1,11 @@
 # Place Location Beacons / 定位信标布点
 
+## 高阶场景识图（内测，可选）
+
+在单入口命令中加 `--beta-scene`。提取街道边线、建筑轮廓、墙线、楼梯及楼层标记，选取范围后试排道路和室内蓝牙，或把识别的墙体加入 UWB 视距计算。默认使用本地几何、图层、文字与 OCR。可选本地视觉模型按编号复核。内测保持待核状态，普通流程不变。
+
+[运行合成示例](examples/08_scene/README.md) · [适用范围与配置](references/scene.md) · [弱模型调用提示](agents/scene.md)
+
 ## 快速使用
 
 [WorkBuddy](agents/workbuddy.md) · [DeepSeek 精简提示](agents/deepseek.md) · [通用助手与错误处理](agents/generic.md) · [合成图纸与标准结果](examples/README.md)

@@ -945,6 +945,77 @@
         }
       },
       "additionalProperties": false
+    },
+    "图面": {
+      "type": "object",
+      "properties": {
+        "空间": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "每图单位米": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "比例复核依据": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false
+    },
+    "场景": {
+      "type": "object",
+      "properties": {
+        "核对码": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "装置": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "楼层": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "室内建筑": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "实测净宽_米": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "道路": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "墙线": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "建筑": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
     }
   },
   "oneOf": [

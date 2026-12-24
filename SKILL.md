@@ -11,6 +11,10 @@ description: 本地识别 JPG、PNG、多页 PDF 的尺寸和参照物并估算�
 
 WorkBuddy 读[本地执行说明](agents/workbuddy.md)。DeepSeek 读[精简指令](agents/deepseek.md)。其他助手使用[通用约定](agents/generic.md)。只选[示例](examples/README.md)中最匹配的一个。CAD 自检运行 `python scripts/check_examples.py`。不要在实际项目中使用合成数据。
 
+## 高阶识图内测
+
+用户明确要求高阶识图、场景内测或让 AI 按道路、建筑、墙体和楼层识别后部署时，读[场景流程](references/scene.md)和[示例 08](examples/08_scene/README.md)。加 `--beta-scene`，先用 `--task 识图 --preview scene.png` 核对编号和有效范围，之后分图用 BL 或 UWB。多页 PDF 要选页。当前只做待核初排。未启用内测时照常使用下表。
+
 ## 先按用户目的选一条
 
 在技能根目录运行。Windows 可用 python，Mac 可用 python3。路径加引号。缺依赖时用当前 Python 安装 requirements.txt。只读取本次任务对应的规则。

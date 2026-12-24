@@ -1,0 +1,4 @@
+# Optional local Qwen2.5-VL review only. Install the base requirements first.
+transformers==4.57.1
+torch>=2.6
+torchvision>=0.21
