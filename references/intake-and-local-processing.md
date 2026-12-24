@@ -6,7 +6,7 @@ Before planning a new project, resolve the following from the request and any ex
 
 1. Deployment mode: a single technology for the whole project, or a zone mapping that can use both technologies.
 2. Exact beacon ownership for every color, room, or polygon. Each room or continuous zone must have exactly one owner.
-3. Confirm the UWB limit if applicable (30 m is a suggestion). Apply the [BL default of 8–10 m](bluetooth.md) unless explicitly overridden.
+3. Resolve [UWB mode, dimension, channel and survey inputs](uwb.md) where applicable. Apply the [BL default of 8–10 m](bluetooth.md) unless explicitly overridden.
 
 Ask only for missing inputs. Report unverified floor layouts and site conditions as pending checks.
 

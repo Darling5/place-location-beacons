@@ -2,7 +2,7 @@
 
 ## Beacon mode
 
-- Confirm deployment mode and exact color/room ownership. Follow [Bluetooth rules](bluetooth.md) for BL, including in mixed projects. Default spacing is 8–10 m. Confirm the UWB limit separately.
+- Confirm deployment mode and exact color/room ownership. Follow [Bluetooth rules](bluetooth.md) for BL, including in mixed projects. Default spacing is 8–10 m. Apply [UWB geometry and timing](uwb.md) by mode and dimension.
 - A room or continuous deployment zone uses one positioning technology only. A project may use both technologies when their zones are disjoint.
 - Valid modes are UWB (`UWB`) and Bluetooth (`BL`).
 - Never deploy UWB and Bluetooth together in the same room.
@@ -11,10 +11,9 @@
 
 ## Spacing and network for orthogonal grid areas only
 
-The next two sections apply to UWB and explicitly designated grid interiors. For BL roads, intersections, stairs and floor changes use the six BL rules, including staggered road measurements.
+The next two sections apply only to explicit grid estimates. Measured UWB uses mode-specific geometry and timing. For BL roads, intersections, stairs and floor changes use the six BL rules, including staggered road measurements.
 
-- Common UWB maximum spacing to confirm: 30 m.
-- Use the confirmed project value even when it differs from the common value.
+- Use an explicit grid pitch. Never derive it from the UWB effective range.
 - Spacing may be shorter but must never exceed the limit.
 - Use the maximum spacing for ordinary interior rows and columns. Shorter spacing is an edge/closure/obstacle exception, not a global planning target.
 - Each beacon must connect to at least 2 and at most 4 neighbouring beacons.

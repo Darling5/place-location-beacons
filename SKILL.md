@@ -1,6 +1,6 @@
 ---
 name: place-location-beacons
-description: "Plan UWB or Bluetooth positioning beacons locally from confidential DWG/DXF drawings with or without PDF/color-region references, support single-type or disjoint zone-assigned mixed deployment, create constrained network links and Chinese statistics on dedicated CAD layers, and deliver audited DWG/DXF files. Use for indoor, room, equipment-area, open-area, or industrial beacon layout, quantity estimation, private offline CAD processing, drawing-scale registration, manual zone annotation, and full-coverage grid deployment."
+description: "Plan and audit UWB (TOF, TDOA, VTDOA Ch2/Ch9) or Bluetooth positioning beacons locally from confidential DWG/DXF drawings with or without PDF/color-region references, support single-type or disjoint zone-assigned mixed deployment, create constrained network links and Chinese statistics on dedicated CAD layers, and deliver audited DWG/DXF files. Use for indoor, room, equipment-area, open-area, or industrial beacon layout, quantity estimation, private offline CAD processing, drawing-scale registration, manual zone annotation, and full-coverage grid deployment."
 ---
 
 # Place Location Beacons
@@ -8,6 +8,17 @@ description: "Plan UWB or Bluetooth positioning beacons locally from confidentia
 Create an auditable beacon-layout drawing without modifying the source drawing. Process project artifacts locally only. Treat the result as an engineering draft that requires a final site review for mounting feasibility and radio line of sight.
 
 If the runtime throws an `UnknownError` with `Type validation failed` and a `billing.summary` payload, treat it as an upstream agent/runtime schema issue rather than a local CAD or planning failure. Retry in a fresh turn or switch to a different compatible model/runtime; do not route project files through remote converters or hosted notebooks.
+
+## UWB deployment
+
+For every UWB assignment, use [the UWB workflow](references/uwb.md) and `scripts/plan_uwb.py`.
+Resolve positioning mode, dimension, floors, candidate mounts, sight lines and stairs. VTDOA needs a channel per zone.
+Use 50 m as the maximum effective 3D range. Apply a shorter confirmed limit if supplied.
+Never infer anchor pitch from range. Keep missing measurements pending and preserve existing anchors in 复核 mode.
+Use only measured or explicitly proposed coordinates, with a separate geometry review for any proposed sites.
+For UWB use the per-floor DXF and preview workflow in the linked guide. The grid merger and grid LISP cannot consume these results.
+Keep measured BL and UWB outputs separate until their layers, coordinate frames and disjoint zones have been verified.
+Only run the legacy UWB grid if the user specifically wants a spacing-based estimate. It cannot verify positioning or timing.
 
 ## Bluetooth and preview defaults
 
@@ -30,11 +41,11 @@ Read [references/intake-and-local-processing.md](references/intake-and-local-pro
 For new placement resolve these inputs, asking only about missing decisions:
 
 1. Deployment mode: one technology for the whole project, or a zone assignment such as blue low-risk areas=`BL` and red/orange/yellow areas=`UWB`.
-2. The UWB maximum spacing when applicable and any explicit BL override.
+2. UWB mode and dimension, VTDOA channel when applicable, and any explicit BL override.
 3. The exact color, room, or polygon assignment for every technology in a mixed project.
 4. When no risk-color reference exists, whether to use user-drawn closed deployment boundaries or spend roughly two hours on local automatic room/equipment/open-area interpretation.
 
-Confirm the UWB limit (30 m is a suggestion). State the BL default without asking again for information already supplied.
+State the BL default without asking again for information already supplied.
 
 Determine drawing scale from local CAD units and verified dimensions. If scale cannot be established reliably, ask the user to confirm the CAD-unit-to-metre relation. Never guess from coordinate size, drawing extents, or a weak PDF registration.
 
@@ -49,7 +60,7 @@ Read [references/deployment-rules.md](references/deployment-rules.md) before pla
 
 ### Orthogonal grid areas only
 
-These constraints apply to UWB grids and explicitly selected grid interiors. Exclude BL roads, junctions, stairs and floor-switch placement from this algorithm.
+Use these constraints only for explicitly selected grid estimates. Never impose them on measured UWB. Exclude BL roads, junctions, stairs and floor-switch placement from this algorithm.
 
 - Keep ordinary interior grid intervals as close as practical to the selected maximum. Shorten intervals only for perimeter closure, corners, narrow parts, or exclusion avoidance; never apply a global safety factor that densifies the whole plan.
 - Give every retained beacon 2–4 links. Do not connect through walls, toilets, or large blocking equipment.
@@ -78,14 +89,14 @@ These constraints apply to UWB grids and explicitly selected grid interiors. Exc
 6. When working from a reference page, register it to CAD coordinates with at least six spatially distributed inliers from four distinct labels. Validate the model against a known dimension such as a 6–7 m road. Reject weak or visually inconsistent registration.
 7. Validate the confirmed assignment with `scripts/validate_project_config.py`. For a mixed **grid** project, run `scripts/plan_reference_mask.py --allow-mixed-project` once per disjoint assignment, using explicit `--beacon`, `--spacing-mm`, `--cad-unit-mm`, and `--colors`.
    For BL roads and floor plans, use the measured geometry workflow in [bluetooth.md](references/bluetooth.md) instead. Record separate floor identities and distinguish visual guides from network edges.
-8. Merge mixed-project previews and summaries with `scripts/merge_beacon_plans.py`, then verify that no color, room, point, symbol area, or link belongs to both technologies.
+8. For grids only, merge mixed-project previews and summaries with `scripts/merge_beacon_plans.py`, then verify that no color, room, point, symbol area, or link belongs to both technologies.
 9. Review each continuous region for toilets, walls, and large equipment. Split or remove points/links that cross blockers. Re-run validation after edits.
 10. Send the preview and statistics to the user. Wait for approval before writing CAD entities.
 11. For grid plans with generated LISP data, load `scripts/place_beacons.lsp`, then load each generated data file and run `(ibl:place)`. Mixed mode preserves the other technology on its own layers and writes type-specific statistics layers. After all requested technologies have been placed and audited, write a new deliverable with `(ibl:save-copy "D:/path/project_已标注.dwg")`; do not overwrite the source drawing or save between mixed-mode passes.
 12. Run `scripts/audit_beacons.lsp` on both the DWG and exported DXF. Compare UWB, BL, link, and statistics counts with the combined planner JSON.
 13. Open/render the final result locally for visual QA. Deliver the DWG, DXF, preview, and quantity summary.
 
-## Planner example
+## Legacy grid estimate example
 
 ```powershell
 python scripts/plan_reference_mask.py `
@@ -115,13 +126,13 @@ Y = ci*x - cr*y + ti
 - `LOC_BL_BEACON`: Bluetooth circles and centered `BL` text
 - `LOC_BL_LINK`: Bluetooth network lines
 - `LOC_BEACON_STATS`: framed deployment summary with total/per-region counts, links, spacing, reference, and included/excluded colors
-- `LOC_UWB_STATS` and `LOC_BL_STATS`: type-specific summary layers used only for a confirmed mixed project
+- `LOC_UWB_STATS` and `LOC_BL_STATS`: type-specific summary layers for measured UWB and mixed projects
 
 Do not explode or merge these layers into the base drawing.
 
 ## Validation checklist
 
-- Confirm deployment mode and assignment. Apply the BL default or explicit override, and confirm UWB spacing. Check all six BL rules for each applicable floor.
+- Confirm deployment mode and assignment. Apply the BL default or explicit override, and verify UWB visibility, geometry and applicable sync paths. Check all six BL rules for each applicable floor.
 - CAD units and drawing scale are verified; unresolved scale was confirmed by the user.
 - When registering a reference, registration has at least six spatially distributed inliers from four distinct labels and passes a known-dimension visual check.
 
@@ -147,6 +158,7 @@ For all plans:
 
 ## Included scripts
 
+- `scripts/plan_uwb.py` selects or checks measured UWB stations with `uwb_geometry.py` and `uwb_solver.py`.
 - `scripts/bluetooth.py` provides measured road candidates, intersection counts and mounting checks.
 - `scripts/render_preview.py` renders a shared preview and optional numbered companion from a local plan.
 

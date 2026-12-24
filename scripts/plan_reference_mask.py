@@ -561,6 +561,8 @@ def main():
             ],
             "连线": [[i + 1, j + 1] for i, j in edges],
         }
+        if args.beacon == "UWB":
+            payload_zh["复核说明"] = "仅网格估算，尚未核验 UWB 可视数量、定位几何及同步。"
         with open(json_path, "w", encoding="utf-8") as fh:
             json.dump(payload_zh, fh, ensure_ascii=False, indent=2)
 

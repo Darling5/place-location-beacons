@@ -2,7 +2,7 @@
 
 ![蓝牙标准预览，使用虚构场站](images/bluetooth-preview.png)
 
-[蓝牙六条部署规则与固定图例](references/bluetooth.md) · [UWB 风险图示例](images/skill-preview.png)
+[UWB 模式、选址、复核与样例](references/uwb.md) · [蓝牙六条部署规则与固定图例](references/bluetooth.md) · [UWB 风险图示例](images/skill-preview.png)
 
 [中文说明](#中文说明) · [English](#english)
 
@@ -22,7 +22,7 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 - 支持互不重叠的分区混合部署，例如蓝色低风险区使用蓝牙，红色、橙色和黄色区域使用 UWB。
 - 同一房间或连续区域只能选择一种信标，禁止 UWB 与蓝牙重叠部署。
 - 蓝牙默认 8–10 米。宽路双侧、窄路交错，分层复核换层点。详见[六条规则及出图规范](references/bluetooth.md)。
-- UWB 和指定的正交网格区采用闭合包边，每个信标连接 2–4 个相邻信标。
+- UWB 按 TOF、TDOA、VTDOA 选址或复核，核验采样点可视数量、定位几何、安装和同步。仅明确指定的网格估算使用闭合包边及 2–4 邻接数。
 - 正交网格禁止斜连、交叉或强补小三角。蓝牙道路按实际路缘布点，交错测距单列。
 - 排除卫生间和用户指定的不部署区域。
 - 在独立 CAD 图层中写入信标、连线和中文统计信息。
@@ -33,7 +33,7 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 首次处理项目时核对以下信息，已提供的参数直接沿用。
 
 1. 整个项目采用单一信标，还是按区域混合部署。
-2. 蓝牙默认 8–10 米，项目另有明确要求时覆盖。UWB 最大间距单独确认，常用建议值为 30 米。
+2. 蓝牙默认 8–10 米，项目另有明确要求时覆盖。UWB 确认模式、维度及适用信道，有效范围上限 50 米，站间距由现场条件决定。
 3. 每种颜色、房间或闭合多边形分别归属于 UWB、蓝牙还是排除区。
 4. CAD 图纸单位与米的换算关系；无法可靠识别时必须询问用户。
 5. 卫生间、道路、办公区、仓库、罐区或其他不部署区域。
@@ -65,11 +65,11 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 | 图层 | 内容 |
 | --- | --- |
 | `LOC_UWB_BEACON` | UWB 圆圈及居中文字 `UWB` |
-| `LOC_UWB_LINK` | UWB 网格连线 |
+| `LOC_UWB_LINK` | 实测方案的同步链路，旧估算方案的网格线 |
 | `LOC_BL_BEACON` | 蓝牙圆圈及居中文字 `BL` |
 | `LOC_BL_LINK` | 蓝牙网格连线 |
 | `LOC_BEACON_STATS` | 单一部署项目的中文统计框 |
-| `LOC_UWB_STATS` | 混合项目的 UWB 中文统计框 |
+| `LOC_UWB_STATS` | UWB 分层统计及复核状态 |
 | `LOC_BL_STATS` | 混合项目的蓝牙中文统计框 |
 
 ### 安装
@@ -80,7 +80,7 @@ An offline-first Codex skill for planning UWB or Bluetooth positioning beacons f
 git clone https://github.com/Darling5/place-location-beacons.git "$env:USERPROFILE\.codex\skills\place-location-beacons"
 ```
 
-更新后重新安装 Python 依赖（网格验收增加 SciPy）。实测道路、路口和分层点位使用[实测入口及样例](references/bluetooth.md#实测入口)。请勿用原始候选数量代替待核路段的安装数量。
+更新后在仓库目录安装 Python 依赖（含 SciPy 和 Shapely）。实测道路、路口和分层点位使用[实测入口及样例](references/bluetooth.md#实测入口)。请勿用原始候选数量代替待核路段的安装数量。
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -94,13 +94,22 @@ python scripts/preflight_local.py
 
 如果本机没有可用的 AutoCAD、ODA 转换工具或其他 DWG 读取器，请在有 CAD 的本机把图纸导出为 ASCII DXF，再继续处理。禁止使用在线 DWG 转换网站。
 
+### UWB 三模式快速验证
+
+在仓库根目录运行，Mac 可使用 `python3`。示例为合成数据，选出 8 台，生成 3 条同步链路。Ch9 级联解释保留待核。详见[输入、边界及输出说明](references/uwb.md)。
+
+```sh
+python3 scripts/preflight_local.py --uwb
+python3 scripts/plan_uwb.py --input tests/uwb_example.json --out demo.json --dxf demo.dxf --floor 一层
+```
+
 ### 使用示例
 
 在 Codex 中可以这样描述任务：
 
 ```text
 使用 $place-location-beacons 在本地处理这份 DWG。
-蓝色低风险区使用蓝牙，按默认 8–10 米布点。红、橙、黄区域使用 UWB，最大间距 30 米。
+蓝色低风险区使用蓝牙，按默认 8–10 米布点。红、橙、黄区域按 UWB TDOA 二维定位复核，列出缺失的安装与遮挡资料。
 卫生间不部署。先生成预览和统计，确认后再写入 DWG。
 ```
 
@@ -114,7 +123,7 @@ python scripts/preflight_local.py
 
 1. 确认部署类型、区域归属、间距、排除区和 CAD 比例。
 2. 全程在本机读取并检查 DWG/DXF 与参考 PDF。
-3. 蓝牙检查路宽、路口、安装方式及楼层。正交网格区生成包边、连线和数量统计。
+3. 蓝牙检查路宽、路口、安装方式及楼层。UWB 分区检查测点、安装面、可视几何和同步。仅明确要求的正交网格区生成包边、连线和数量统计。
 4. 核对间距、排除区和点号。仅对正交网格检查 2–4 连接数、交叉和覆盖完整率。
 5. 共用白底总图、蓝圈、绿线、紫色换层外圈、右下图例及底部三栏统计，输出简洁版和编号版，等待确认。
 6. 在新的 DWG/DXF 副本中分层写入结果，不覆盖源图。
@@ -134,7 +143,7 @@ python scripts/preflight_local.py
 - Supports mixed projects with disjoint zone ownership, such as Bluetooth in blue low-risk zones and UWB in red, orange, and yellow zones.
 - Never places UWB and Bluetooth in the same room or continuous zone.
 - Uses the [six Bluetooth rules](references/bluetooth.md) with 8–10 m spacing, staggered narrow roads, dual-sided wide roads and separate floors.
-- Uses closed perimeter grids with 2–4 neighbors for UWB and designated grid interiors.
+- Checks UWB visibility, geometry and synchronization by mode. Closed perimeter grids with 2–4 neighbors apply only to explicit grid estimates.
 - In orthogonal grids, rejects diagonal links, X-shaped crossings, and crowded triangle repair clusters.
 - Excludes toilets and every user-defined no-deployment area.
 - Writes beacon symbols, links, and Simplified-Chinese statistics to dedicated CAD layers.
@@ -145,7 +154,7 @@ python scripts/preflight_local.py
 At the start of a project, resolve these inputs once.
 
 1. Whether the project uses one beacon technology or a disjoint mixed-zone assignment.
-2. Bluetooth defaults to 8–10 m unless explicitly overridden. Confirm the UWB limit separately (30 m is a suggestion).
+2. Bluetooth defaults to 8–10 m unless explicitly overridden. Specify UWB mode, dimension and applicable channel. The effective range is at most 50 m.
 3. The UWB, Bluetooth, or exclusion owner of every selected color, room, or closed polygon.
 4. The CAD-unit-to-metre relationship. Ask the user whenever scale cannot be established reliably.
 5. Toilets, roads, offices, warehouses, tanks, and any other excluded areas.
@@ -177,7 +186,7 @@ Recommended annotation layers:
 | Layer | Content |
 | --- | --- |
 | `LOC_UWB_BEACON` | UWB circles with centered `UWB` text |
-| `LOC_UWB_LINK` | UWB grid links |
+| `LOC_UWB_LINK` | UWB synchronization links or legacy grid edges |
 | `LOC_BL_BEACON` | Bluetooth circles with centered `BL` text |
 | `LOC_BL_LINK` | Bluetooth grid links |
 | `LOC_BEACON_STATS` | Simplified-Chinese summary for single-type projects |
@@ -205,7 +214,7 @@ If no local AutoCAD, ODA converter, or other DWG reader is available, export the
 
 ```text
 Use $place-location-beacons to process this DWG locally.
-Use Bluetooth in blue low-risk zones with standard 8–10 m spacing, and UWB in red, orange, and yellow zones with a 30 m maximum spacing.
+Use Bluetooth in blue low-risk zones with standard 8–10 m spacing, and 2D UWB TDOA in red, orange, and yellow zones.
 Exclude toilets. Generate a preview and quantity summary before writing the DWG.
 ```
 

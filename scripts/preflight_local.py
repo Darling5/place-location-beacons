@@ -28,6 +28,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="本地信标布点能力预检（不联网）")
     parser.add_argument("--drawing", help="本地DWG或DXF路径")
     parser.add_argument("--reference", help="本地PDF或图片参考路径")
+    parser.add_argument("--uwb", action="store_true", help="检查实测 UWB 选址依赖")
     args = parser.parse_args()
 
     autocad_core = shutil.which("accoreconsole.exe") or first_existing([
@@ -62,6 +63,16 @@ def main() -> int:
         issues.append("本机没有DXF解析库或CAD核心")
         actions.append("安装本地ezdxf，或在内网CAD软件中处理该DXF")
 
+    if args.uwb:
+        try:
+            from scipy.optimize import milp
+            from shapely import contains_xy, prepare
+            if not all(callable(f) for f in (milp, contains_xy, prepare)):
+                raise ImportError
+        except (ImportError, OSError):
+            issues.append("实测 UWB 需要可用的 SciPy >= 1.9 和 Shapely >= 2.0")
+            actions.append("使用当前 Python 环境安装 requirements.txt 中的依赖")
+
     if reference_ext == ".pdf":
         missing = [name for name in ("pdfplumber", "PIL", "numpy", "scipy") if not module_available(name)]
         if not pdftoppm:
@@ -81,6 +92,7 @@ def main() -> int:
         "Python依赖": {
             "numpy": module_available("numpy"),
             "scipy": module_available("scipy"),
+            "shapely": module_available("shapely"),
             "Pillow": module_available("PIL"),
             "pdfplumber": module_available("pdfplumber"),
         },

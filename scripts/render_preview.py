@@ -88,6 +88,10 @@ def summary(plans):
         if not distances and any(p.get("类别") == "道路" for p in bl["参考图点位"]):
             right.append("道路间距未核，需提供端点和比例")
         middle.append(f"换层候选：{switches} 个，已计入总数" if switches else "换层候选：未标记")
+    elif "定位方案" in plans[0]:
+        left.append("楼层：" + plans[0]["楼层"])
+        left.extend(plans[0]["定位方案"])
+        middle = [f"基站总数：{len(points)} 台", f"换层基站：{sum(bool(p.get('换层候选')) for p in points)} 台"]
     else:
         for field in ("部署颜色", "排除颜色"):
             left.append(field + "：" + ("、".join(plans[0].get(field, [])) or "无"))
@@ -99,7 +103,9 @@ def summary(plans):
         right.append("　".join(f"{k} {v}" for k, v in categories.items()))
     for plan in plans:
         kind = plan["信标类型"]
-        if len(plans) > 1 or kind == "UWB":
+        if "定位方案" in plan:
+            middle.append(f"同步链路：{len(plan['连线'])} 条")
+        elif len(plans) > 1 or kind == "UWB":
             middle.append(f"{kind}：{len(plan['参考图点位'])} 个，连线 {len(plan.get('连线', []))} 条")
         if kind == "UWB" and "间距上限_毫米" in plan:
             middle.append(f"UWB 间距上限：{plan['间距上限_毫米'] / 1000:g} 米")
@@ -108,7 +114,7 @@ def summary(plans):
             right.append(kind + "　" + "　".join(f"区域{i}={v}" for i, v in enumerate(counts, 1)))
         if "覆盖完整率_百分比" in plan:
             middle.append(f"{kind} 掩膜覆盖率：{plan['覆盖完整率_百分比']:.1f}%")
-    right.append(plans[0].get("复核说明", "安装条件、现场遮挡及楼层归属须复核。"))
+    right.extend(dict.fromkeys(p.get("复核说明", "安装条件、现场遮挡及楼层归属须复核。") for p in plans))
     return left, middle, right
 
 
@@ -153,6 +159,7 @@ def _draw(image, plans, preview, numbered=None):
     layers = []
     near = set()
     identifiers = set()
+    levels = {}
     for plan in plans:
         kind = plan["信标类型"]
         points = plan["参考图点位"]
@@ -171,6 +178,8 @@ def _draw(image, plans, preview, numbered=None):
             if key in identifiers:
                 raise ValueError(f"重复点号 {key}")
             identifiers.add(key)
+            if "定位方案" in plan and p.get("同步层级") is not None:
+                levels[key] = p["同步层级"]
             layers.append((x, y, kind, p.get("换层候选", False), key))
 
     def symbol(x, y, kind, switch):
@@ -213,17 +222,19 @@ def _draw(image, plans, preview, numbered=None):
             draw.text((u, y - size(6)), f"{i * step:g}", INK, font(size(10)), anchor="mb")
         draw.text((u + size(18), y - size(6)), "米", INK, font(size(10)), anchor="lb")
     # Keep both legends outside the plan. Risk drawings retain their own legend.
-    legend = [("BL", "蓝牙信标"), ("UWB", "UWB 信标")]
+    measured = "定位方案" in plans[0]
+    legend = [("BL", "蓝牙信标"), ("UWB", "UWB 基站" if measured else "UWB 信标")]
     legend = [(k, v) for k, v in legend if any(p["信标类型"] == k for p in plans)]
     if any(row[3] for row in layers):
-        legend.append(("BL", "换层候选"))
+        legend.append(("UWB", "换层基站") if measured else ("BL", "换层候选"))
     for i, (kind, title) in enumerate(legend):
         y = height + size(26 + i * 29)
-        symbol(size(1058), y, kind, title == "换层候选")
+        symbol(size(1058), y, kind, title.startswith("换层"))
         draw.text((size(1076), y), title, INK, font(size(13)), anchor="lm")
     y = height + size(26 + len(legend) * 29)
-    draw.line((size(1049), y, size(1067), y), GREEN, size(1.6))
-    draw.text((size(1076), y), "相邻点位示意线", INK, font(size(13)), anchor="lm")
+    if not measured or plans[0].get("连线"):
+        draw.line((size(1049), y, size(1067), y), GREEN, size(1.6))
+        draw.text((size(1076), y), "同步链路" if measured else "相邻点位示意线", INK, font(size(13)), anchor="lm")
     if plans[0].get("底图类型") == "布点分区":
         draw.text((size(1407), height + size(13)), "布点区域图例", INK, font(size(14)), anchor="mm")
         for i, (name, color) in enumerate(ZONE_COLORS.items()):
@@ -247,7 +258,9 @@ def _draw(image, plans, preview, numbered=None):
             r = size((5.4 if kind == "BL" else 7.4) + (2 if switch else 0))
             boxes.rectangle((x - r, y - r, x + r, y + r), fill=1)
         for x, y, kind, switch, key in layers:
-            label = font(size(5.5))
+            label = font(size(12 if measured else 5.5))
+            if key in levels:
+                key += f"  L{levels[key]}"
             stroke = size(0.65)
             options = []
             offsets = [
@@ -276,6 +289,8 @@ def _draw(image, plans, preview, numbered=None):
                     (-r, -r / 2),
                 ]
             )
+            if measured:
+                offsets = [(0, -20), (0, 20), (-37, -18), (37, -18), (-37, 18), (37, 18), *offsets]
             for dx, dy in offsets:
                 pos = x + dx * unit, y + dy * unit
                 bounds = draw.textbbox(pos, key, font=label, anchor="mm", stroke_width=stroke)

@@ -51,18 +51,33 @@ def main() -> int:
         active_types.add(beacon)
         if beacon not in VALID_TYPES:
             errors.append(f"方案{index}信标类型无效：{beacon}")
-        if beacon == "BL":
-            item.setdefault("最大间距_米", MAX_SPACING)
-        try:
-            spacing = float(item.get("最大间距_米"))
-            if not math.isfinite(spacing) or spacing <= 0 or isinstance(item["最大间距_米"], bool):
-                raise ValueError
+        if beacon == "UWB" and any(k in item for k in ("定位模式", "信道", "定位维度", "有效范围_米")):
+            if __package__:
+                from .uwb_geometry import check_mode, dimension, number
+            else:
+                from uwb_geometry import check_mode, dimension, number
+            try:
+                check_mode(item.get("定位模式"), item.get("信道"))
+                dimension(item.get("定位维度"))
+                if not 0 < number(item.setdefault("有效范围_米", 50)) <= 50:
+                    raise ValueError("有效范围应大于 0 且不超过 50 米")
+                if "最大间距_米" in item:
+                    raise ValueError("请将网格估算与实测定位方案分开")
+            except ValueError as exc:
+                errors.append(f"方案{index} {exc}")
+        else:
             if beacon == "BL":
-                low = float(item.setdefault("建议间距下限_米", min(MIN_SPACING, spacing)))
-                if not 0 < low <= spacing:
-                    errors.append(f"方案{index}建议间距下限需为正数且不大于最大间距")
-        except (TypeError, ValueError):
-            errors.append(f"方案{index}缺少有效的间距参数")
+                item.setdefault("最大间距_米", MAX_SPACING)
+            try:
+                spacing = float(item.get("最大间距_米"))
+                if not math.isfinite(spacing) or spacing <= 0 or isinstance(item["最大间距_米"], bool):
+                    raise ValueError
+                if beacon == "BL":
+                    low = float(item.setdefault("建议间距下限_米", min(MIN_SPACING, spacing)))
+                    if not 0 < low <= spacing:
+                        errors.append(f"方案{index}建议间距下限需为正数且不大于最大间距")
+            except (TypeError, ValueError):
+                errors.append(f"方案{index}缺少有效的间距参数")
         selector_count = 0
         for key in SELECTOR_KEYS:
             values = item.get(key, [])
