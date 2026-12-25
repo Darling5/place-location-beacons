@@ -204,3 +204,34 @@ def test_raster_ocr_roles_are_applied_to_plan(yard, monkeypatch):
     r = run(yard / "floor.pdf", load(yard / "scale.json"), "BL")
     assert r["候选统计"]["道路"] == 2 and r["本层"] == "一层"
     assert r["数量"] == 23 and r["采用编号"]["墙线"] == ["W001"]
+
+
+def test_recover_only_straight_parts_of_open_curbs():
+    from scripts.scene_detect import cad_features
+
+    doc = ezdxf.new()
+    doc.layers.add("ROAD")
+    m = doc.modelspace()
+    for y in (0, 6):
+        m.add_lwpolyline([(-4, y-2, .25), (0, y, 0), (50, y, -.4), (100, y+1, 0)],
+                         format="xyb", dxfattribs={"layer": "ROAD"})
+    m.add_text("ROAD").set_placement((20, 3))
+    assert not cad_features(doc, "Model", None).finish()["道路"]
+    det = cad_features(doc, "Model", 1)
+    road, = det.finish()["道路"]
+    assert road["等级"] == "待辨认"
+    assert road["净宽"] == 6
+    assert road["坐标"] == [[0, 3], [50, 3]]
+    assert len(det.background) == 2
+
+
+@pytest.mark.parametrize("layer,closed", [("BEACON", False), ("ROAD", True), ("PIPE", False)])
+def test_ignore_mixed_symbols(layer, closed):
+    from scripts.scene_detect import cad_features
+
+    doc = ezdxf.new()
+    doc.layers.add(layer)
+    for y in (0, 6):
+        doc.modelspace().add_lwpolyline([(0, y, 0), (50, y, -.4), (55, y+1, 0)],
+                                       format="xyb", close=closed, dxfattribs={"layer": layer})
+    assert not cad_features(doc, "Model", 1).finish()["道路"]

@@ -100,6 +100,7 @@ class Detector:
         self.data = {k: [] for k in ("道路", "建筑", "墙线", "楼梯", "楼层", "路口")}
         self.notes = Counter()
         self.lines = defaultdict(list)
+        self.mixed_edges = defaultdict(list)
         self.texts = []
         self.background = []
         self.seen = set()
@@ -201,6 +202,17 @@ class Detector:
                 if len(hits):
                     row.update(等级="较强", 证据=row["证据"].split("，")[0] + "与内部标注")
                     row["来源"].append(labels[int(min(hits))][1])
+        # Second pass preserves old IDs and does not promote a recovered pair via a text label.
+        for key, extra in self.mixed_edges.items():
+            if not extra:
+                continue
+            handles = {src for _, src in extra}
+            for pts, width, sources in pair_edges(self.lines[key] + extra, True):
+                if handles.intersection(sources):
+                    self.add(
+                        "道路", pts, sources, False, "含弧折线中的直段配对，需确认道路和净宽",
+                        净宽=round(width, 7),
+                    )
         # A wall and a facade inside the same identified building are not a street.
         buildings = [Polygon(r["坐标"]) for r in self.data["建筑"] if r["等级"] == "较强"]
         if buildings:
@@ -290,6 +302,24 @@ def cad_features(doc, space, scale):
             verts = [e.dxf.start, e.dxf.end]
             closed = False
         elif typ in ("LWPOLYLINE", "POLYLINE"):
+            if (typ == "LWPOLYLINE" and e.has_arc and not e.is_closed and scale
+                    and kind in ("道路", "候选")):
+                # A bulge belongs to the segment starting at that vertex, in OCS.
+                # Do not infer a curb from a chord, an inclined run or a closed symbol.
+                verts = list(e.vertices_in_wcs())
+                bulges = [v[0] for v in e.get_points("b")]
+                if len({round(p.z, 6) for p in verts}) == 1:
+                    for (a, b), bulge in zip(pairwise(verts), bulges):
+                        if bulge != 0:
+                            continue
+                        p, q = xy(a), xy(b)
+                        if math.dist(p, q) < 8:
+                            continue
+                        if len(d.background) < 50000:
+                            d.background.append([p, q])
+                        d.mixed_edges[layer, kind].append(([p, q], src))
+                d.notes["含弧折线只复核直段，弧段未纳入"] += 1
+                return
             if typ == "POLYLINE" and not e.is_2d_polyline or e.has_arc:
                 d.notes["曲线或三维折线跳过"] += 1
                 return
