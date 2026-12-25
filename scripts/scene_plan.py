@@ -264,6 +264,8 @@ def scene_workflow(path, opts, task, page, dpi, media=None):
         im, reg = cad_canvas(det, scene)
     if media is not None:
         media.update(image=im, transform=reg)
+        if cad and media.get("include_cad"):
+            media["cad_doc"] = doc
     if not any(scene.values()):
         issues.append("当前空间无可用候选，请核实图层、布局和比例")
     if det.notes:

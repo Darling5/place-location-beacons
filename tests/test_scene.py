@@ -235,3 +235,26 @@ def test_ignore_mixed_symbols(layer, closed):
         doc.modelspace().add_lwpolyline([(0, y, 0), (50, y, -.4), (55, y+1, 0)],
                                        format="xyb", close=closed, dxfattribs={"layer": layer})
     assert not cad_features(doc, "Model", 1).finish()["道路"]
+
+def test_cad_height_labels_are_not_floor_plans(tmp_path):
+    doc = ezdxf.new(units=0)
+    m = doc.modelspace()
+    doc.layers.add("建筑高度")
+    m.add_text("3F", dxfattribs={"layer": "建筑高度"}).set_placement((1, 2))
+    m.add_text("1F H=4.2m").set_placement((3, 4))
+    doc.layers.add("ROAD")
+    for y in [0, 2e-10, 8]:
+        m.add_line((0, y), (90, y), dxfattribs={"layer": "ROAD"})
+    path = tmp_path / "heights.dxf"
+    doc.saveas(path)
+    media = {"include_cad": True}
+    r = scene_workflow(path, {}, "识图", None, None, media)
+    assert not r["场景"]["楼层"] and media["cad_doc"].units == 0
+    assert r["场景"]["道路"] and all(t["净宽"] > 0 for t in r["场景"]["道路"])
+    assert any("建筑高度注记" in msg for msg in r["待核"])
+    m.add_text("1F 平面图", dxfattribs={"layer": "建筑高度"}).set_placement((2, 5))
+    m.add_text("3F PLAN").set_placement((10, 20))
+    doc.saveas(path)
+    assert len(run(path)["场景"]["楼层"]) == 2
+    with pytest.raises(ValueError, match="多个楼层"):
+        run(path, {"每图单位米": 1}, "BL")

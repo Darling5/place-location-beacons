@@ -76,7 +76,7 @@ def pair_edges(lines, metric):
             lo, hi = max(0, u), min(length, v)
             overlap = hi - lo
             width = abs((d + e) / 2)
-            if not width or width > reach or abs(d - e) > 0.035 * width + 1e-7:
+            if round(width, 7) <= 0 or width > reach or abs(d - e) > 0.035 * width + 1e-7:
                 continue
             if overlap < max(width * 1.6, 0.60 * max(length, v - u)):
                 continue
@@ -129,9 +129,19 @@ class Detector:
             }
         )
 
-    def label(self, s, xy, src):
+    def label(self, s, xy, src, *, cad_layer=None):
         s = s.strip()
         if not s or len(s) > 60:
+            return
+        # Height tags are building attributes, never a reason to split a site map.
+        # Keep actual plan titles and ambiguous floor tags as level evidence.
+        if cad_layer is not None and LEVEL.search(s) and not re.search(
+            r"平面|布置|楼层|PLAN|LAYOUT", s, re.I
+        ) and (
+            re.search(r"建筑高度|建筑层数|BUILDING[_ -]?HEIGHT", cad_layer, re.I)
+            or re.search(r"(?:^|\s)H(?:檐口)?\s*[=＝]\s*\d+(?:\.\d+)?\s*(?:m|米)(?:$|\s)", s, re.I)
+        ):
+            self.notes["建筑高度注记，未作为楼层平面"] += 1
             return
         for match in LEVEL.finditer(s.upper()):
             self.add("楼层", [xy], src, True, "楼层文字", 楼层=match[1])
@@ -295,7 +305,7 @@ def cad_features(doc, space, scale):
                 visit(sub, layer, src + f"/{i}.", depth + 1)
             return
         if typ in ("TEXT", "MTEXT"):
-            d.label(e.plain_text(), xy(e.dxf.insert), [src])
+            d.label(e.plain_text(), xy(e.dxf.insert), [src], cad_layer=layer)
             return
         kind = category(layer)
         if typ == "LINE":
