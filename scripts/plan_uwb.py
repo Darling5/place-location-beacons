@@ -16,6 +16,7 @@ if __package__:
         number,
         xyz,
         visible,
+        visibility_groups,
         installation,
         barriers,
         samples,
@@ -30,6 +31,7 @@ else:
         number,
         xyz,
         visible,
+        visibility_groups,
         installation,
         barriers,
         samples,
@@ -114,9 +116,15 @@ def solve_zone(zone, objects, forced, audit):
         records[key] = item
     probes = samples(zone)
     groups = defaultdict(list)
-    for p in probes:
-        group = tuple(i for i, s in enumerate(stations) if visible(p, s.pos, objects, limit))
-        groups[group].append(p)
+    if audit:
+        # Keep independent scalar checks for explicit audits and synchronization.
+        for p in probes:
+            group = tuple(i for i, s in enumerate(stations) if visible(p, s.pos, objects, limit))
+            groups[group].append(p)
+    else:
+        rows = visibility_groups(probes, [s.pos for s in stations], objects, limit)
+        for p, group in zip(probes, rows, strict=True):
+            groups[group].append(p)
     try:
         chosen, depth, links = select(stations, groups, mode, channel, dim, objects, limit)
     except Infeasible as exc:

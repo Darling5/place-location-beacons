@@ -68,10 +68,12 @@ def plan_road(centerline, width, maximum=MAX_SPACING, *, minimum=None, edge_dist
         issues.append("固定端点无法满足间距下限，需复核收口或复用路口点")
     if not both and count >= 2 and pitch * 2 < minimum - 1e-8:
         issues.append("交错点同侧过密，请复核实际安装横距及宽度，禁止直接计量")
-    if count > 100000:
-        raise ValueError("候选过多，请检查单位和边线横距")
     runs = []
     if candidates or not issues:
+        # A rejected road has no runs to allocate. Preserve the spacing reason
+        # without aborting an otherwise independent group of roads.
+        if count > 100000:
+            raise ValueError("候选过多，请检查单位和边线横距")
 
         def point(i, side):
             along = length * i / count

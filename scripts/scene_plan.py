@@ -7,7 +7,7 @@ import math
 from itertools import pairwise
 
 from PIL import Image, ImageDraw
-from shapely import LineString, Point, Polygon, STRtree
+from shapely import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 if __package__:
@@ -18,6 +18,7 @@ if __package__:
     from .image_plan import inspect_pages, convert
     from .image_features import pages
     from .render_preview import font, render
+    from .road_conflicts import road_conflicts, survey_road
     from .plan_bluetooth import survey
     from .plan_uwb import plan
 else:
@@ -28,6 +29,7 @@ else:
     from image_plan import inspect_pages, convert
     from image_features import pages
     from render_preview import font, render
+    from road_conflicts import road_conflicts, survey_road
     from plan_bluetooth import survey
     from plan_uwb import plan
 
@@ -78,40 +80,16 @@ def review(scene, settings, token):
 def road_plan(keep, scene, settings, sheet, issues):
     blocks = [(r["编号"], Polygon(r["坐标"])) for r in keep["建筑"]]
     blocks.extend((r["编号"], LineString(r["坐标"])) for r in keep["墙线"])
-    rows = keep["道路"]
-    selected = {r["编号"] for r in rows}
-    junctions = {i for j in scene["路口"] if set(j["来源"]) <= selected for i in j["来源"]}
-    ready = {}
+    widths = settings.get("实测净宽_米", {})
+    rows = [{**r, "净宽": widths.get(r["编号"], r["净宽"])} for r in keep["道路"]]
+    scale = None
+    if sheet and sheet["比例"]["可信度"] != "已知尺寸":
+        scale = (sheet["比例"]["每米像素"], *sheet["比例"]["每米像素参考范围"])
+    withheld = road_conflicts(rows, scene["路口"], blocks, uncertainty=scale, measured=widths)
+    issues.extend(withheld.values())
     for r in rows:
-        key = r["编号"]
-        width = settings.get("实测净宽_米", {}).get(key, r["净宽"])
-        if key in junctions:
-            issues.append(key + " 涉及路口，需分段核实拐角")
-            continue
-        if sheet and key not in settings.get("实测净宽_米", {}):
-            cal = sheet["比例"]
-            lo, hi = cal["每米像素参考范围"]
-            pixels = width * cal["每米像素"]
-            if cal["可信度"] != "已知尺寸" and pixels / hi < 10 <= pixels / lo:
-                issues.append(key + " 路宽跨越 10 米分界，需补实测净宽")
-                continue
-        if not 2.4 <= width <= 35:
-            issues.append(key + " 超出内测路宽范围")
-            continue
-        line = LineString(r["坐标"])
-        envelope = line.buffer(width / 2, cap_style="flat")
-        blocked = [name for name, shape in blocks if shape.intersects(envelope)]
-        if blocked:
-            issues.append(key + " 道路与建筑或墙线相交，暂缓 " + ",".join(blocked[:8]))
-            continue
-        ready[key] = (envelope, {"名称": key, "中心线_米": r["坐标"], "净宽_米": width, "独立起点": True})
-    if ready:
-        tree = STRtree([v[0] for v in ready.values()])
-        for i, (key, (shape, obj)) in enumerate(ready.items()):
-            if any(i != j and shape.intersection(tree.geometries[j]).area > 1e-5 for j in tree.query(shape)):
-                issues.append(key + " 道路范围重叠，需核实并分段")
-                continue
-            yield obj
+        if r["编号"] not in withheld:
+            yield survey_road(r)
 
 
 def indoor_plan(keep, settings, floor, issues):
@@ -191,7 +169,7 @@ def uwb_plan(opts, keep, floor, sheet, doc, frame, issues):
     return source, level
 
 
-def scene_workflow(path, opts, task, page, dpi, media=None):
+def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
     if task == "自动":
         task = "识图"
     if task not in ("BL", "UWB", "识图"):
@@ -218,7 +196,7 @@ def scene_workflow(path, opts, task, page, dpi, media=None):
             raise ValueError("CAD 请用空间选图")
         frame = {k: v for k, v in opts.items() if k != "规划"}
         validate("图面", frame)
-        doc, warnings = open_drawing(path)
+        doc, warnings = (open_drawing if cad_opener is None else cad_opener)(path)
         issues += warnings
         space = frame.setdefault("空间", "Model")
         unit = frame.get("每图单位米")
@@ -319,13 +297,6 @@ def scene_workflow(path, opts, task, page, dpi, media=None):
         raise ValueError("多个楼层不能共用布点，请分图")
     if task == "UWB" and "道路" in settings:
         raise ValueError("UWB 请用规划区域选址，不能用道路编号替代")
-    if (
-        task == "BL"
-        and "室内建筑" not in settings
-        and not settings.get("道路")
-        and any(set(j["来源"]).intersection(r["编号"] for r in keep["道路"]) for j in scene["路口"])
-    ):
-        raise ValueError("候选道路涉及路口，请核对道路编号与拐角后分段处理")
     if any("超过上限" in k for k in det.notes):
         raise ValueError("识别结果不完整，请分图处理")
     reference = {"原点像素": list(reg[:2]), "每米像素": reg[2]}

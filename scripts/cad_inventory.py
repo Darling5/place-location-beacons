@@ -1,11 +1,11 @@
 """Read existing CAD evidence. Do not infer units, room ownership or installation from symbol density."""
 
-from collections import Counter, defaultdict
-import math
-from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox, recover
@@ -16,6 +16,91 @@ BLOCKS = {"信标": "信标", "蓝牙信标": "BL", "BL": "BL", "BLE": "BL", "UW
 LAYERS = {"LOC_BL_BEACON": "BL", "LOC_UWB_BEACON": "UWB"}
 LEGENDS = {"图例", "LEGEND", "LOC_LEGEND"}
 LABELS = {"蓝牙信标": "BL", "UWB基站": "UWB"}
+
+
+def _legacy_gb_header(path):
+    """Find an explicit GB2312 value in the first text HEADER, never in drawing data.
+
+    ezdxf 1.4.5 maps ANSI_936 to gbk but defaults the GB2312 alias to cp1252.
+    AC1021 and newer use UTF-8 even when they still carry this same alias.
+    """
+
+    def tags(stream):
+        while True:
+            code = stream.readline(64).strip()
+            if not code.isdigit():  # Includes binary DXF, handled by ezdxf.
+                return
+            start = stream.tell()
+            line = stream.readline(65536)
+            if not line.endswith(b"\n"):
+                return
+            if code != b"999":  # DXF comment
+                yield code, line.strip(), start, stream.tell()
+
+    with path.open("rb") as stream:
+        pairs = tags(stream)
+        if next(pairs, ())[:2] != (b"0", b"SECTION"):
+            return None
+        if next(pairs, ())[:2] != (b"2", b"HEADER"):
+            return None
+        versions, pages = [], []
+        previous = None
+        for code, value, start, end in pairs:
+            if code == b"0":
+                break
+            if previous == b"$ACADVER":
+                versions.append(value if code == b"1" else b"")
+            elif previous == b"$DWGCODEPAGE":
+                pages.append((code, value.upper(), start, end))
+            previous = value if code == b"9" else None
+        else:
+            value = None
+
+    if not any(page[1] == b"GB2312" for page in pages):
+        return None
+    if len(versions) != 1 or not re.fullmatch(rb"AC\d{4}", versions[0]):
+        raise ValueError(
+            "DXF 声明 GB2312，但图头版本缺失或冲突，无法确定编码，请重新导出"
+        )
+    if versions[0] >= b"AC1021":
+        return None
+    if value != b"ENDSEC" or len(pages) != 1 or pages[0][0] != b"3":
+        raise ValueError("旧版 DXF 的 GB2312 声明不完整或冲突，请核对图头编码")
+    return pages[0][2:]
+
+
+def _read_legacy_gb(path, span):
+    notes = ["旧版 DXF 声明 GB2312，已按 ANSI_936（GBK）读取，请复核中文图层和文字"]
+    try:
+        try:
+            doc = ezdxf.readfile(path, encoding="gbk", errors="strict")
+        except ezdxf.DXFStructureError:
+            # recover.read() detects its own encoding. Normalise only the header
+            # value in a private stream so recovery cannot revert to cp1252.
+            start, end = span
+            with (
+                path.open("rb") as src,
+                tempfile.SpooledTemporaryFile(max_size=2**20) as copy,
+            ):
+                while src.tell() < start:
+                    chunk = src.read(min(start - src.tell(), 65536))
+                    if not chunk:
+                        raise ValueError("DXF 图头读取不完整，请重新导出")
+                    copy.write(chunk)
+                copy.write(b"ANSI_936\n")
+                src.seek(end)
+                shutil.copyfileobj(src, copy)
+                copy.seek(0)
+                doc, audit = recover.read(copy, errors="strict")
+                doc.filename = str(path)
+            if audit.errors:
+                raise ValueError("DXF 存在未修复错误，需重新导出")
+            notes.append(f"DXF 已恢复读取，修复记录 {len(audit.fixes)} 条，需核对原图")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            "旧版 DXF 声明 GB2312，但内容无法按 GBK 解码，请核实编码或另存为 2007 及以上版本"
+        ) from exc
+    return doc, notes
 
 
 def open_drawing(path):
@@ -44,6 +129,9 @@ def open_drawing(path):
             return open_drawing(result)
     if path.suffix.lower() != ".dxf":
         raise ValueError("需要 DWG 或 DXF")
+    span = _legacy_gb_header(path)
+    if span:
+        return _read_legacy_gb(path, span)
     try:
         return ezdxf.readfile(path), []
     except ezdxf.DXFStructureError:

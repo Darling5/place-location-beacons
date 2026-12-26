@@ -8,9 +8,11 @@ from pathlib import Path
 
 if __package__:
     from .bluetooth import plan_road, mounting_rank, junction_counts, xy
+    from .road_audit import audit_runs
     from .outputs import staging
 else:
     from bluetooth import plan_road, mounting_rank, junction_counts, xy
+    from road_audit import audit_runs
     from outputs import staging
 
 
@@ -126,6 +128,11 @@ def survey(data):
                     key = add({"点号": f"{name}-{j}-{i}", "坐标_米": pt, "类别": "道路"})
                 line.append(key)
             ids.append(line)
+        # Audit after resolving shared point IDs. Pending roads deliberately
+        # have no runs and remain in the output with their review reasons.
+        if ids or not result["待核"]:
+            audit_runs(road, ids, sites, maximum=data.get("最大间距_米", 10),
+                       minimum=data.get("建议间距下限_米"))
         roads[name] = {**result, "来源段": road["来源段"], "点号列": ids}
     for junction in data.get("路口", []):
         name, keys = junction["名称"], junction["点号"]

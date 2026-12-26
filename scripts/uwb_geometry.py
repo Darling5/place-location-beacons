@@ -86,6 +86,76 @@ def visible(p, q, objects, limit):
     return True
 
 
+def _clipped_rays(low, high, base, top):
+    """Project the portion inside a closed height interval, as in visible()."""
+    dz = high[:, 2] - low[:, 2]
+    lo = np.divide(base - low[:, 2], dz, out=np.zeros_like(dz), where=dz != 0)
+    hi = np.divide(top - low[:, 2], dz, out=np.ones_like(dz), where=dz != 0)
+    start = low[:, :2]
+    delta = high[:, :2] - start
+    # Retain the scalar interpolation even at t=1 (roundoff can affect a touch).
+    a = start + np.maximum(0, lo)[:, None] * delta
+    b = start + np.minimum(1, hi)[:, None] * delta
+    point = (a == b).all(axis=1)
+    rays = np.empty(len(low), dtype=object)
+    if point.any():
+        rays[point] = shapely.points(a[point])
+    if not point.all():
+        rays[~point] = shapely.linestrings(np.stack((a[~point], b[~point]), axis=1))
+    return rays
+
+
+def _visible_batch(pairs, by_height, limit):
+    # Use math.dist even in batches to preserve the cutoff at exactly limit + EPS.
+    clear = np.fromiter((math.dist(p, q) <= limit + EPS for p, q in pairs), bool, len(pairs))
+    if not by_height or not clear.any():
+        return clear
+    rays = np.asarray(pairs, dtype=float)
+    reverse = rays[:, 0, 2] > rays[:, 1, 2]
+    rays[reverse] = rays[reverse, ::-1]
+    low, high = rays[:, 0], rays[:, 1]
+    for (base, top), shapes in by_height.items():
+        active = np.flatnonzero(clear & (low[:, 2] <= top) & (high[:, 2] >= base))
+        if not active.size:
+            continue
+        segments = _clipped_rays(low[active], high[active], base, top)
+        blocked = np.zeros(active.size, dtype=bool)
+        for shape in shapes:
+            shapely.intersects(shape, segments, out=blocked, where=~blocked)
+            if blocked.all():
+                break
+        clear[active[blocked]] = False
+        if not clear.any():
+            break
+    return clear
+
+
+def visibility_groups(probes, positions, objects, limit, *, batch_size=4096):
+    """Yield station indices for each probe, bounding temporary storage by ray count."""
+    if batch_size < 1:
+        raise ValueError("射线批量必须为正")
+    if not positions:
+        for _ in probes:
+            yield ()
+        return
+    by_height = {}
+    for shape, base, top in objects:
+        by_height.setdefault((base, top), []).append(shape)
+    # Flatten lazily so even a single probe with many candidates can span batches.
+    pairs = ((p, q) for p in probes for q in positions)
+    group = []
+    index = 0
+    while batch := list(itertools.islice(pairs, batch_size)):
+        for clear in _visible_batch(batch, by_height, limit):
+            if clear:
+                group.append(index)
+            index += 1
+            if index == len(positions):
+                yield tuple(group)
+                group = []
+                index = 0
+
+
 def samples(zone):
     """Explicit 3D probes plus sampled lines and polygons, including all boundaries."""
     step = number(zone.get("采样步长_米", 1))
