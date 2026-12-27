@@ -983,6 +983,9 @@
           "type": "string",
           "pattern": "\\S"
         },
+        "路口联合初排": {
+          "type": "boolean"
+        },
         "实测净宽_米": {
           "type": "object",
           "additionalProperties": {

@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v4
@@ -46,6 +46,6 @@ jobs:
         python-version: '3.13'
     - run: rustup target add wasm32-unknown-unknown
     - run: python native/build.py
-    - run: python -m pip install wasmtime==51.0.0 pytest numpy "shapely>=2"
+    - run: python -m pip install wasmtime==51.0.0 pytest numpy "shapely>=2" Pillow "opencv-python-headless>=4.10"
     - run: python scripts/scope_check.py native/sample.json
-    - run: python -m pytest tests/test_scope_cli.py tests/test_scope_crosscheck.py -q
+    - run: python -m pytest tests/test_scope_cli.py tests/test_scope_crosscheck.py tests/test_joint_plan.py tests/test_junctions.py -q

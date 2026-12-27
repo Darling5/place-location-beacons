@@ -69,7 +69,7 @@ def _compile(wasm):
 atexit.register(_compile.cache_clear)
 
 
-def _run(data, n, count=None):
+def _run(data, n, count=None, *, junction=None):
     import wasmtime
 
     # Check the packaged artifact even after a previous successful call.
@@ -90,6 +90,27 @@ def _run(data, n, count=None):
             if sys.byteorder != "little":
                 data.byteswap()
             memory.write(store, data.tobytes(), api["input_addr"](store))
+        if junction is not None:
+            start = api["input_addr"](store)
+            if junction == "split":
+                arms = api["junction_split"](store)
+                if arms == 0:
+                    return None
+                if arms not in (3, 4):
+                    raise RuntimeError(_UNAVAILABLE)
+                blob = memory.read(store, start, start + 64 * (1 + arms))
+                corners = list(struct.iter_unpack("<2d", blob[:64]))
+                frames = list(struct.iter_unpack("<8d", blob[64:]))
+                if len(frames) != arms or len(corners) != 4:
+                    raise RuntimeError(_UNAVAILABLE)
+                return corners, frames
+            if api["junction_place"](store, n, int(count)) != 0:
+                raise RuntimeError(_UNAVAILABLE)
+            blob = memory.read(store, start + 32, start + 32 + 16 * n)
+            coords = list(struct.iter_unpack("<2d", blob))
+            if len(coords) != n:
+                raise RuntimeError(_UNAVAILABLE)
+            return coords
         if count is None:
             if api["edges_run"](store, n) != 0:
                 raise RuntimeError(_UNAVAILABLE)
@@ -144,5 +165,32 @@ def check_edges(pairs):
         data.extend(_pairs(pair))
     try:
         return _run(data, len(pairs))
+    except Exception as exc:
+        raise RuntimeError(_UNAVAILABLE) from exc
+
+
+def junction_split(rows):
+    if len(rows) != 2:
+        return None
+    data = array("d")
+    for row in rows:
+        pair, width = row["坐标"], row["净宽"]
+        if len(pair) != 2 or type(width) not in (int, float) or not 2.4 <= width <= 35:
+            return None
+        data.extend(_pairs(pair))
+        data.append(width)
+    try:
+        return _run(data, 2, junction="split")
+    except Exception as exc:
+        raise RuntimeError(_UNAVAILABLE) from exc
+
+
+def junction_place(frame, points, *, mirror=False):
+    if len(points) > 10_000:
+        raise ValueError("路口单臂候选数量过多。")
+    data = array("d", frame[2:6])
+    data.extend(_pairs(points))
+    try:
+        return _run(data, len(points), mirror, junction="place")
     except Exception as exc:
         raise RuntimeError(_UNAVAILABLE) from exc

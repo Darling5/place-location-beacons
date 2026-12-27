@@ -44,7 +44,7 @@ def category(name):
     return next((k for k, v in NAMES.items() if re.search(v, name, re.I)), "候选")
 
 
-def pair_edges(lines, metric):
+def pair_edges(lines, metric, *, provenance=False):
     """Require reciprocal nearest partners within one source layer. Clip to overlap."""
     if len(lines) < 2:
         return
@@ -91,7 +91,11 @@ def pair_edges(lines, metric):
                 winners[i] = (score, j, [at(lo), at(hi)], width)
     for i, (_, j, pts, width) in winners.items():
         if j > i and j in winners and winners[j][1] == i:
-            yield pts, width, [lines[i][1], lines[j][1]]
+            result = (pts, width, [lines[i][1], lines[j][1]])
+            if provenance:
+                yield (*result, [list(p) for p in (*lines[i][0], *lines[j][0])])
+            else:
+                yield result
 
 
 class Detector:
@@ -184,7 +188,7 @@ class Detector:
     def finish(self):
         for (layer, kind), items in self.lines.items():
             if kind == "道路" or kind == "候选" and self.metric:
-                for pts, width, src in pair_edges(items, self.metric):
+                for pts, width, src, edges in pair_edges(items, self.metric, provenance=True):
                     self.add(
                         "道路",
                         pts,
@@ -192,6 +196,7 @@ class Detector:
                         kind == "道路",
                         "道路图层与平行边线" if kind == "道路" else "平行边线，仅作候选",
                         净宽=round(width, 7),
+                        **({"路缘_米": edges} if self.metric else {}),
                     )
             if kind in ("建筑", "墙线"):
                 for poly in polygonize([LineString(seg) for seg, _ in items]):

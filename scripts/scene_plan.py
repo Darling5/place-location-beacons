@@ -19,6 +19,7 @@ if __package__:
     from .image_features import pages
     from .render_preview import font, render
     from .road_conflicts import road_conflicts, survey_road
+    from .joint_plan import batches as junction_batches, edge_review
     from .plan_bluetooth import survey
     from .plan_uwb import plan
 else:
@@ -30,6 +31,7 @@ else:
     from image_features import pages
     from render_preview import font, render
     from road_conflicts import road_conflicts, survey_road
+    from joint_plan import batches as junction_batches, edge_review
     from plan_bluetooth import survey
     from plan_uwb import plan
 
@@ -77,7 +79,7 @@ def review(scene, settings, token):
     return keep
 
 
-def road_plan(keep, scene, settings, sheet, issues):
+def road_plan(keep, scene, settings, sheet, issues, joints=None):
     blocks = [(r["编号"], Polygon(r["坐标"])) for r in keep["建筑"]]
     blocks.extend((r["编号"], LineString(r["坐标"])) for r in keep["墙线"])
     widths = settings.get("实测净宽_米", {})
@@ -86,10 +88,43 @@ def road_plan(keep, scene, settings, sheet, issues):
     if sheet and sheet["比例"]["可信度"] != "已知尺寸":
         scale = (sheet["比例"]["每米像素"], *sheet["比例"]["每米像素参考范围"])
     withheld = road_conflicts(rows, scene["路口"], blocks, uncertainty=scale, measured=widths)
-    issues.extend(withheld.values())
+    joined = set()
+    if joints is not None and settings.get("路口联合初排"):
+        blockers = {**scene, "建筑": [{**r, "等级": "较强"} for r in keep["建筑"]]}
+        try:
+            rejected = edge_review(rows, widths)
+            withheld.update(rejected)
+            active = [r for r in rows if r["编号"] not in rejected]
+            joints.extend(junction_batches(active, blockers, measured=widths, uncertainty=scale))
+        except (RuntimeError, OSError, ImportError):
+            issues.append("路口组件不可用，本次仅尝试独立路段。")
+        for joint in joints:
+            joined.update(joint["roads"])
+            name = "、".join(joint["roads"])
+            issues.extend(f"{name} {s}" for s in joint["notes"])
+    issues.extend(reason for key, reason in withheld.items() if key not in joined)
     for r in rows:
-        if r["编号"] not in withheld:
+        if r["编号"] not in withheld and r["编号"] not in joined:
             yield survey_road(r)
+
+
+def junction_source(joints, rows, widths):
+    """Use ordinary BL point and junction records so corner validation still runs."""
+    by_key = {r["编号"]: widths.get(r["编号"], r["净宽"]) for r in rows}
+    sites, nodes = [], []
+    for i, joint in enumerate(joints, 1):
+        name = f"JX{i:03d}"
+        ids = [f"{name}-{n}" for n in range(1, len(joint["points"]) + 1)]
+        corners = joint["corners"]
+        for n, xy in enumerate(joint["points"]):
+            sites.append({"点号": ids[n], "坐标_米": xy, "类别": "路口" if n in corners else "道路"})
+        nodes.append({
+            "名称": name,
+            "宽度_米": max(by_key[k] for k in joint["roads"]),
+            "点号": [ids[n] for n in corners],
+            "拐角_米": joint["anchors"],
+        })
+    return {"点位": sites, "路口": nodes}
 
 
 def indoor_plan(keep, settings, floor, issues):
@@ -179,12 +214,12 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
     validate("场景", settings)
     if "规划" in opts and task != "UWB":
         raise ValueError("内测仅 UWB 接受规划字段，蓝牙按场景编号选择范围")
-    if task != "BL" and set(settings) & {"室内建筑", "装置", "实测净宽_米"}:
+    if task != "BL" and set(settings) & {"室内建筑", "装置", "实测净宽_米", "路口联合初排"}:
         raise ValueError("室内建筑、装置及净宽仅用于蓝牙初排")
     if (
         ("室内建筑" in settings) != ("装置" in settings)
         or "室内建筑" in settings
-        and ("道路" in settings or "实测净宽_米" in settings)
+        and ("道路" in settings or "实测净宽_米" in settings or "路口联合初排" in settings)
     ):
         raise ValueError("室内建筑和装置需成对提供，室内外须分图")
     sheet = doc = im = None
@@ -301,6 +336,7 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
         raise ValueError("识别结果不完整，请分图处理")
     reference = {"原点像素": list(reg[:2]), "每米像素": reg[2]}
     if task == "BL":
+        joints = []
         if settings.get("室内建筑"):
             source = indoor_plan(keep, settings, floor, issues)
             reference.update(地图=settings["装置"], 楼层=floor)
@@ -308,20 +344,32 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
         else:
             if floor and floor_key(floor) not in ("1", "0"):
                 raise ValueError("楼层平面不能自动作为全景道路图")
-            roads = list(road_plan(keep, scene, settings, sheet, issues))
-            if not roads:
+            roads = list(road_plan(keep, scene, settings, sheet, issues, joints))
+            if not roads and not joints:
                 raise InputError(
                     "SCENE",
                     "道路",
                     "未得到可用道路。"
                     + ("；".join(issues[-3:]) if keep["道路"] else "请核实候选编号与道路范围"),
                 )
-            source = {"道路": roads}
+            source = {"道路": roads} if roads else {}
             meta["采用编号"]["道路"] = [r["名称"] for r in roads]
+            if joints:
+                source.update(junction_source(joints, keep["道路"], settings.get("实测净宽_米", {})))
+                meta["路口草稿"] = joints
+                meta["采用编号"]["道路"].extend(k for j in joints for k in j["roads"])
             reference.update(地图="全景")
         validate("BL", source)
         source["底图标定"] = [reference]
-        result = survey(source)
+        result = survey(source, roads_first=bool(joints))
+        if joints:
+            for view in result["分图预览"]:
+                indices = {p["点号"]: p["编号"] for p in view["参考图点位"]}
+                for i, joint in enumerate(joints, 1):
+                    for run in joint["runs"]:
+                        ids = [indices[f"JX{i:03d}-{n + 1}"] for n in run]
+                        view["道路测距线"].extend([a, b] for a, b in zip(ids, ids[1:]))
+                view["示意线"] = view["道路测距线"]
         count = result["初排点数"] or None
     else:
         source, level = uwb_plan(opts, keep, floor, sheet, doc, frame, issues)
@@ -342,6 +390,8 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
     if task == "BL" and "室内建筑" not in settings:
         usable = sum(bool(rec["点号列"]) for rec in result["道路"].values())
         msg += f"，已排 {usable} 段，共识别 {len(scene['道路'])} 段候选"
+        if joints:
+            msg += f"，另出 {len(joints)} 处路口草稿，含 {sum(len(j['arms']) for j in joints)} 条支臂，暂不计量"
     if task == "UWB":
         msg = f"{result['操作']} {count} 台"
     return {

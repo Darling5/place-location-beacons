@@ -51,7 +51,7 @@ def continuous_roads(records):
         yield pending
 
 
-def survey(data):
+def survey(data, *, roads_first=False):
     issues, sites, coords, roads = [], {}, {}, {}
     floors = set()
     for f in data.get("装置楼层", []):
@@ -107,8 +107,9 @@ def survey(data):
         sites[key] = {**p, "坐标_米": pt, "分图": layer, "建议安装": best}
         return key
 
-    for point in data.get("点位", []):
-        add(point)
+    if not roads_first:
+        for point in data.get("点位", []):
+            add(point)
     for road in continuous_roads(data.get("道路", [])):
         name = road["名称"]
         result = plan_road(
@@ -134,6 +135,9 @@ def survey(data):
             audit_runs(road, ids, sites, maximum=data.get("最大间距_米", 10),
                        minimum=data.get("建议间距下限_米"))
         roads[name] = {**result, "来源段": road["来源段"], "点号列": ids}
+    if roads_first:
+        for point in data.get("点位", []):
+            add(point)
     for junction in data.get("路口", []):
         name, keys = junction["名称"], junction["点号"]
         counts = junction_counts(junction["宽度_米"])
