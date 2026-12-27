@@ -1,8 +1,10 @@
 """PB19. Checked native UWB visibility and reuse of the selected-station matrix."""
 
 import logging
+import os
 
 import numpy as np
+import shapely
 
 if __package__:
     from . import scope_kernel
@@ -11,6 +13,37 @@ else:
 
 _WASM = scope_kernel._WASM
 _LOG = logging.getLogger(__name__)
+
+
+def compact(by_height):
+    """Prepare equal-height straight walls once. No union or snapping of endpoints."""
+    if os.environ.get("BEACON_UWB_ACCELERATE", "1") != "1":
+        return None
+    count = sum(map(len, by_height.values()))
+    if count > 4096 or not any(len(group) >= 8 for group in by_height.values()):
+        return None
+    data = np.empty((count, 8), dtype="<f8")
+    reference = {}
+    offset = 0
+    for interval, group in by_height.items():
+        shapes = np.asarray(group, dtype=object)
+        if (
+            not (shapely.get_type_id(shapes) == shapely.GeometryType.LINESTRING).all()
+            or not (shapely.get_num_coordinates(shapes) == 2).all()
+            or shapely.has_z(shapes).any()
+        ):
+            return None
+        end = offset + len(group)
+        data[offset:end, :4] = (0, *interval, 2)
+        data[offset:end, 4:] = shapely.get_coordinates(shapes).reshape(-1, 4)
+        offset = end
+        if len(group) < 8:
+            reference[interval] = group
+        else:
+            walls = shapely.multilinestrings(shapes)
+            shapely.prepare(walls)
+            reference[interval] = [walls]
+    return data.tobytes(), reference
 
 
 def packet(by_height):

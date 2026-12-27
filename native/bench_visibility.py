@@ -38,7 +38,19 @@ def benchmark(local):
             raise RuntimeError(report)
         return values
 
-    methods = [batch, native, checked]
+    def accelerated():
+        report = {"视线数": 0, "一致数": 0, "差异数": 0, "回退批次": 0, "回退原因": []}
+        compact = uwb_kernel.compact(by_height)
+        if compact is None:
+            raise RuntimeError("Set BEACON_UWB_ACCELERATE=1 for this benchmark")
+        values = uwb_geometry._verified_batch(
+            pairs, by_height, 50, compact, report, uwb_kernel
+        )
+        if report["一致数"] != len(scalar):
+            raise RuntimeError(report)
+        return values
+
+    methods = [batch, native, checked, accelerated]
     runs = {op.__name__: [] for op in methods}
     for i in range(31):
         methods.append(methods.pop(0))

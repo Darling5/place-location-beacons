@@ -105,14 +105,17 @@ def _clipped_rays(low, high, base, top):
     return rays
 
 
-def _visible_batch(pairs, by_height, limit):
+def _visible_batch(pairs, by_height, limit, *, rays=None):
     # Use math.dist even in batches to preserve the cutoff at exactly limit + EPS.
     clear = np.fromiter((math.dist(p, q) <= limit + EPS for p, q in pairs), bool, len(pairs))
     if not by_height or not clear.any():
         return clear
-    rays = np.asarray(pairs, dtype=float)
+    if rays is None:
+        rays = np.asarray(pairs, dtype=float)
     reverse = rays[:, 0, 2] > rays[:, 1, 2]
-    rays[reverse] = rays[reverse, ::-1]
+    if reverse.any():
+        rays = rays.copy()
+        rays[reverse] = rays[reverse, ::-1]
     low, high = rays[:, 0], rays[:, 1]
     for (base, top), shapes in by_height.items():
         active = np.flatnonzero(clear & (low[:, 2] <= top) & (high[:, 2] >= base))
@@ -130,6 +133,21 @@ def _visible_batch(pairs, by_height, limit):
     return clear
 
 
+def _verified_batch(pairs, by_height, limit, compact, report, kernel):
+    """Only use the compact batch on exact agreement. Otherwise replay the old batch."""
+    packet, groups = compact
+    rays = np.asarray(pairs, dtype="<f8")
+    try:
+        reference = _visible_batch(pairs, groups, limit, rays=rays)
+    except (shapely.errors.ShapelyError, TypeError, ValueError):
+        reference = _visible_batch(pairs, by_height, limit)
+    before = report["回退批次"]
+    verified = kernel.checked(rays, packet, limit, reference, report)
+    if report["回退批次"] != before:
+        return _visible_batch(pairs, by_height, limit)
+    return verified
+
+
 def visibility_groups(probes, positions, objects, limit, *, batch_size=4096, report=None):
     """Yield station indices for each probe, bounding temporary storage by ray count."""
     if batch_size < 1:
@@ -143,20 +161,30 @@ def visibility_groups(probes, positions, objects, limit, *, batch_size=4096, rep
     by_height = {}
     for shape, base, top in objects:
         by_height.setdefault((base, top), []).append(shape)
+    compact = None
     if report is not None:
         if __package__:
             from . import uwb_kernel
         else:
             import uwb_kernel
-        packet = uwb_kernel.packet(by_height)
+        try:
+            compact = uwb_kernel.compact(by_height)
+        except (shapely.errors.ShapelyError, TypeError, ValueError):
+            compact = None
+        packet = compact[0] if compact else uwb_kernel.packet(by_height)
     # Flatten lazily so even a single probe with many candidates can span batches.
     pairs = ((p, q) for p in probes for q in positions)
     group = []
     index = 0
     while batch := list(itertools.islice(pairs, batch_size)):
-        reference = _visible_batch(batch, by_height, limit)
-        if report is not None:
-            reference = uwb_kernel.checked(batch, packet, limit, reference, report)
+        # Compact packets have one edge per wall, four header words and two XY pairs.
+        # Known native overflows go directly to the old path instead of replaying twice.
+        if compact and len(batch) <= 4096 and len(batch) * (len(packet) // 64) <= 1_048_576:
+            reference = _verified_batch(batch, by_height, limit, compact, report, uwb_kernel)
+        else:
+            reference = _visible_batch(batch, by_height, limit)
+            if report is not None:
+                reference = uwb_kernel.checked(batch, packet, limit, reference, report)
         for clear in reference:
             if clear:
                 group.append(index)

@@ -61,33 +61,64 @@ struct Obstacle<'a> {
     top: f64,
     area: bool,
     points: &'a [f64],
+    min: P,
+    max: P,
 }
 
-impl Obstacle<'_> {
-    fn blocks(&self, p: &[f64], q: &[f64]) -> bool {
-        if p[2] > self.top || q[2] < self.base {
-            return false;
-        }
+struct Projection {
+    a: P,
+    b: P,
+    min: P,
+    max: P,
+    base: f64,
+    top: f64,
+}
+
+impl Projection {
+    fn clip(p: &[f64], q: &[f64], base: f64, top: f64) -> Self {
         let dz = q[2] - p[2];
         let (lo, hi) = if dz == 0. {
             (0., 1.)
         } else {
-            (
-                ((self.base - p[2]) / dz).max(0.),
-                ((self.top - p[2]) / dz).min(1.),
-            )
+            (((base - p[2]) / dz).max(0.), ((top - p[2]) / dz).min(1.))
         };
         // Keep the same interpolation at t = 1 as the independent scalar audit.
         let at = |t: f64| (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]));
         let (a, b) = (at(lo), at(hi));
+        Self {
+            a,
+            b,
+            base,
+            top,
+            min: (a.0.min(b.0), a.1.min(b.1)),
+            max: (a.0.max(b.0), a.1.max(b.1)),
+        }
+    }
+}
+
+impl Obstacle<'_> {
+    fn blocks(&self, ray: &Projection) -> bool {
+        // Closed envelope. Equality must reach the exact orientation predicate.
+        if ray.max.0 < self.min.0
+            || ray.min.0 > self.max.0
+            || ray.max.1 < self.min.1
+            || ray.min.1 > self.max.1
+        {
+            return false;
+        }
+        let (a, b) = (ray.a, ray.b);
         let mut inside = false;
         let mut c = (self.points[0], self.points[1]);
+        if self.points.len() == 4 {
+            let d = (self.points[2], self.points[3]);
+            return !separates(a, b, c, d) && !separates(c, d, a, b);
+        }
         for xy in self.points[2..].chunks_exact(2) {
             let d = (xy[0], xy[1]);
-            if a.0.max(b.0) >= c.0.min(d.0)
-                && a.0.min(b.0) <= c.0.max(d.0)
-                && a.1.max(b.1) >= c.1.min(d.1)
-                && a.1.min(b.1) <= c.1.max(d.1)
+            if ray.max.0 >= c.0.min(d.0)
+                && ray.min.0 <= c.0.max(d.0)
+                && ray.max.1 >= c.1.min(d.1)
+                && ray.min.1 <= c.1.max(d.1)
                 && !separates(a, b, c, d)
                 && !separates(c, d, a, b)
             {
@@ -147,11 +178,19 @@ pub extern "C" fn rays_run(n: usize, words: usize) -> i32 {
         {
             return -1;
         }
+        let mut min = (points[0], points[1]);
+        let mut max = min;
+        for pt in points[2..].chunks_exact(2) {
+            min = (min.0.min(pt[0]), min.1.min(pt[1]));
+            max = (max.0.max(pt[0]), max.1.max(pt[1]));
+        }
         objects.push(Obstacle {
             area,
             base: tail[1],
             top: tail[2],
             points,
+            min,
+            max,
         });
         tail = &tail[4 + 2 * count..];
     }
@@ -161,10 +200,26 @@ pub extern "C" fn rays_run(n: usize, words: usize) -> i32 {
             core::mem::swap(&mut p, &mut q);
         }
         let (x, y, z) = (q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-        *byte = u8::from(
-            (x * x + y * y + z * z).sqrt() <= limit + 1e-9
-                && !objects.iter().any(|object| object.blocks(p, q)),
-        );
+        *byte = u8::from((x * x + y * y + z * z).sqrt() <= limit + 1e-9);
+        if *byte == 0 {
+            continue;
+        }
+        let mut projection: Option<Projection> = None;
+        for object in &objects {
+            if p[2] > object.top || q[2] < object.base {
+                continue;
+            }
+            // Packets group equal heights. Reuse the exact clipped endpoints
+            // for consecutive obstacles without changing the ray or wall order.
+            let ray = match &projection {
+                Some(prev) if prev.base == object.base && prev.top == object.top => prev,
+                _ => projection.insert(Projection::clip(p, q, object.base, object.top)),
+            };
+            if object.blocks(ray) {
+                *byte = 0;
+                break;
+            }
+        }
     }
     0
 }
