@@ -3,3 +3,4 @@ __pycache__/
 tmp/
 output/
 *.bak
+scripts/scope_kernel.wasm
