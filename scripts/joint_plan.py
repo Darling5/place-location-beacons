@@ -8,11 +8,11 @@ from shapely import LineString, Polygon, STRtree
 if __package__:
     from .scope_kernel import check_edges
     from .junctions import solve
-    from .road_conflicts import width_uncertain
+    from .road_conflicts import footprint_width, width_uncertain
 else:
     from scope_kernel import check_edges
     from junctions import solve
-    from road_conflicts import width_uncertain
+    from road_conflicts import footprint_width, width_uncertain
 
 
 def edge_review(rows, measured=()):
@@ -94,7 +94,7 @@ def batches(
         line = LineString(row["坐标"])
         if not line.is_valid or line.is_empty or not 0.1 <= line.length <= 10000:
             return []
-        footprints.append(line.buffer(width / 2, cap_style="flat"))
+        footprints.append(line.buffer(footprint_width(row) / 2, cap_style="flat"))
     index = STRtree(footprints)
     blockers = _barriers(scene, zone)
     if blockers is None:
@@ -105,6 +105,10 @@ def batches(
         if key not in chosen:
             continue
         r = chosen[key]
+        # This solver places corners on the kerbs. Keep other surveyed offsets
+        # as blockers, never silently shift them back to the net road width.
+        if r.get("安装横距_米", r["净宽"]) != r["净宽"]:
+            continue
         if r.get("路缘待核") or any(abs(n) > 1e7 for xy in r["坐标"] for n in xy):
             # The independent curb check uses local offsets. The junction
             # solver still addresses the entire scene in one metric frame.

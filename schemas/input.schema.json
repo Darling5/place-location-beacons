@@ -999,6 +999,15 @@
             "exclusiveMinimum": 0
           }
         },
+        "实测安装横距_米": {
+          "type": "object",
+          "maxProperties": 200,
+          "additionalProperties": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 35
+          }
+        },
         "道路": {
           "type": "array",
           "items": {

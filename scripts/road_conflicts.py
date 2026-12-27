@@ -9,14 +9,46 @@ from math import sqrt
 from shapely import LineString, STRtree, box, distance
 
 if __package__:
-    from .bluetooth import WIDE_ROAD
+    from .bluetooth import MAX_SPACING, WIDE_ROAD
 else:
-    from bluetooth import WIDE_ROAD
+    from bluetooth import MAX_SPACING, WIDE_ROAD
+
+
+def measured_road(row, widths, edges):
+    """The net width selects the policy. Only the mounting lines change offset."""
+    key = row["编号"]
+    record = {**row, "净宽": widths.get(key, row["净宽"])}
+    if key in edges:
+        value = edges[key]
+        if type(value) not in (int, float) or not 0 < value <= 35:
+            raise ValueError(f"{key} 安装横距应大于 0 且不超过 35 米")
+        record["安装横距_米"] = value
+    return record
+
+
+def footprint_width(row):
+    return max(row["净宽"], row.get("安装横距_米", 0))
 
 
 def survey_road(row):
     """Map a screened metric scene row to one independent measured road."""
-    return {"名称": row["编号"], "中心线_米": row["坐标"], "净宽_米": row["净宽"], "独立起点": True}
+    road = {"名称": row["编号"], "中心线_米": row["坐标"], "净宽_米": row["净宽"], "独立起点": True}
+    if "安装横距_米" in row:
+        road["安装横距_米"] = row["安装横距_米"]
+    return road
+
+
+def road_notes(row, measured):
+    """Publish identical survey caveats for admitted roads at all entry points."""
+    key = row["编号"]
+    notes = []
+    if row.get("等级") == "待辨认":
+        notes.append(f"{key} 来自待辨认边线，请确认可安装面、拐角和实际走向")
+    if key in measured:
+        notes.append(f"{key} 采用实测净宽 {measured[key]:g} 米，中心线位置仍需核对")
+    if "安装横距_米" in row:
+        notes.append(f"{key} 采用实测安装横距 {row['安装横距_米']:g} 米，两侧安装线按中心线对称计算")
+    return notes
 
 
 def width_uncertain(width, ppm, low, high):
@@ -79,13 +111,20 @@ def road_conflicts(rows, junctions, obstacles=(), *, zone=None, uncertainty=None
             areas.append(None)
             problems[key] = key + " 请核实比例、路段长度及道路净宽"
             continue
-        area = line.buffer(width / 2, cap_style="flat")
+        area = line.buffer(footprint_width(r) / 2, cap_style="flat")
         areas.append(area)
         if r.get("路缘待核"):
             problems[key] = key + " " + r["路缘待核"]
             continue
         if key in at_junction:
             problems[key] = key + " 涉及路口，需分段核实拐角"
+            continue
+        edge = r.get("安装横距_米", width)
+        if edge <= 2 * _CELL:
+            problems[key] = key + " 安装横距在点位精度内难以区分，需核实安装面"
+            continue
+        if width < WIDE_ROAD and edge >= MAX_SPACING:
+            problems[key] = key + " 交错横距达到间距上限，需复核安装边线"
             continue
         if uncertainty and key not in measured and width_uncertain(width, *uncertainty):
             problems[key] = key + " 路宽跨越 10 米分界，需补实测净宽"

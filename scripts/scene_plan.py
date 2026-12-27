@@ -18,7 +18,7 @@ if __package__:
     from .image_plan import inspect_pages, convert
     from .image_features import pages
     from .render_preview import font, render
-    from .road_conflicts import road_conflicts, survey_road
+    from .road_conflicts import measured_road, road_conflicts, road_notes, survey_road
     from .joint_plan import batches as junction_batches, edge_review
     from .unit_draft import references
     from .plan_bluetooth import survey
@@ -31,7 +31,7 @@ else:
     from image_plan import inspect_pages, convert
     from image_features import pages
     from render_preview import font, render
-    from road_conflicts import road_conflicts, survey_road
+    from road_conflicts import measured_road, road_conflicts, road_notes, survey_road
     from joint_plan import batches as junction_batches, edge_review
     from unit_draft import references
     from plan_bluetooth import survey
@@ -61,7 +61,7 @@ def cad_canvas(det, scene):
 def review(scene, settings, token):
     if settings.get("核对码", token) != token:
         raise InputError("SCENE", "核对码", "图纸、标定、页码或识别内容已变化，请重新识图")
-    if set(settings) & {"道路", "墙线", "建筑", "室内建筑", "实测净宽_米"} and not settings.get("核对码"):
+    if set(settings) & {"道路", "墙线", "建筑", "室内建筑", "实测净宽_米", "实测安装横距_米"} and not settings.get("核对码"):
         raise InputError("SCENE", "核对码", "按编号选取前请从本次识图结果复制核对码")
     keep = {}
     for kind in ("道路", "建筑", "墙线"):
@@ -78,6 +78,8 @@ def review(scene, settings, token):
         ]
     if set(settings.get("实测净宽_米", {})) - {r["编号"] for r in keep["道路"]}:
         raise ValueError("实测净宽必须绑定本次采用的道路")
+    if set(settings.get("实测安装横距_米", {})) - {r["编号"] for r in keep["道路"]}:
+        raise ValueError("实测安装横距必须绑定本次采用的道路")
     return keep
 
 
@@ -85,7 +87,8 @@ def road_plan(keep, scene, settings, sheet, issues, joints=None):
     blocks = [(r["编号"], Polygon(r["坐标"])) for r in keep["建筑"]]
     blocks.extend((r["编号"], LineString(r["坐标"])) for r in keep["墙线"])
     widths = settings.get("实测净宽_米", {})
-    rows = [{**r, "净宽": widths.get(r["编号"], r["净宽"])} for r in keep["道路"]]
+    edges = settings.get("实测安装横距_米", {})
+    rows = [measured_road(r, widths, edges) for r in keep["道路"]]
     scale = None
     if sheet and sheet["比例"]["可信度"] != "已知尺寸":
         scale = (sheet["比例"]["每米像素"], *sheet["比例"]["每米像素参考范围"])
@@ -218,12 +221,12 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
         raise ValueError("图单位草稿仅用于蓝牙道路参考")
     if "规划" in opts and task != "UWB":
         raise ValueError("内测仅 UWB 接受规划字段，蓝牙按场景编号选择范围")
-    if task != "BL" and set(settings) & {"室内建筑", "装置", "实测净宽_米", "路口联合初排"}:
-        raise ValueError("室内建筑、装置及净宽仅用于蓝牙初排")
+    if task != "BL" and set(settings) & {"室内建筑", "装置", "实测净宽_米", "实测安装横距_米", "路口联合初排"}:
+        raise ValueError("室内建筑、装置、净宽及安装横距仅用于蓝牙初排")
     if (
         ("室内建筑" in settings) != ("装置" in settings)
         or "室内建筑" in settings
-        and ("道路" in settings or "实测净宽_米" in settings or "路口联合初排" in settings)
+        and set(settings) & {"道路", "实测净宽_米", "实测安装横距_米", "路口联合初排"}
     ):
         raise ValueError("室内建筑和装置需成对提供，室内外须分图")
     sheet = doc = im = None
@@ -328,6 +331,8 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
             "答复": f"识图｜内测待核｜候选 {counts}。"
             + ("请核对编号与范围。" if unit else "缺少可靠比例，暂不布点。"),
         }
+    if not unit and settings.get("实测安装横距_米"):
+        raise ValueError("使用实测安装横距前请先确认图纸比例")
     if not unit and settings.get("图单位草稿"):
         refs, notes = references(keep["道路"][:200], scene)
         return {
@@ -397,6 +402,12 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
         ):
             raise ValueError("点位位于底图之外，请检查标定")
     issues.extend(result["待核"])
+    if task == "BL" and "室内建筑" not in settings:
+        widths = settings.get("实测净宽_米", {})
+        edges = settings.get("实测安装横距_米", {})
+        for row in keep["道路"]:
+            if result["道路"].get(row["编号"], {}).get("点号列"):
+                issues.extend(road_notes(measured_road(row, widths, edges), widths))
     msg = f"初排 {count} 个" if count else "无可用点列"
     if task == "BL" and "室内建筑" not in settings:
         usable = sum(bool(rec["点号列"]) for rec in result["道路"].values())

@@ -15,6 +15,27 @@ def road(key, y, width=6):
     return {"编号": key, "净宽": width, "坐标": [[10, y], [90, y]]}
 
 
+@pytest.mark.parametrize("width,edge,count", [(6, 5.99, 11), (6, 6, 11), (6, 6.01, 12),
+                                               (9.99, 6, 11), (10, 6, 18), (10.01, 6, 18)])
+def test_surveyed_mounting_lines_preserve_road_policy(width, edge, count):
+    scene = {"道路": [road("A", 10)], "建筑": [], "墙线": [], "路口": []}
+    settings = {"实测净宽_米": {"A": width}, "实测安装横距_米": {"A": edge}}
+    selected = list(road_plan(scene, scene, settings, None, []))
+    assert selected[0]["净宽_米"] == width and selected[0]["安装横距_米"] == edge
+    plan = survey({"道路": selected})
+    assert len(plan["点位"]) == count
+    assert plan["道路"]["A"]["方式"] == ("双侧" if width >= 10 else "交错")
+    assert scene["道路"] == [road("A", 10)]
+
+
+def test_mounting_width_never_substitutes_for_missing_net_width():
+    scene = {"道路": [road("A", 10, 10)], "建筑": [], "墙线": [], "路口": []}
+    sheet = {"比例": {"可信度": "估算", "每米像素": 1, "每米像素参考范围": [0.9, 1.1]}}
+    issues = []
+    assert not list(road_plan(scene, scene, {"实测安装横距_米": {"A": 6}}, sheet, issues))
+    assert "跨越 10 米" in issues[0]
+
+
 @pytest.mark.parametrize("delta, reason", [(5.99, "范围重叠"), (6, "边界接触"), (6.01, None)])
 def test_two_parallel_roads(delta, reason):
     rows = [road("A", 10), road("B", 10 + delta)]
@@ -123,13 +144,16 @@ def test_dxf_overdense_measured_road_does_not_abort_independent_road(tmp_path):
     doc.saveas(path)
     opts = {"每图单位米": 1}
     scan = scene_workflow(path, opts, "识图", None, None)
-    key = scan["采用编号"]["道路"][0]
-    opts["场景"] = {"核对码": scan["核对码"], "实测净宽_米": {key: 9.99999999}}
+    key, accepted = scan["采用编号"]["道路"]
+    opts["场景"] = {"核对码": scan["核对码"], "实测净宽_米": {key: 9.99999999, accepted: 6}}
     result = scene_workflow(path, opts, "BL", None, None)
     assert result["数量"] == 11
     assert result["道路"][key]["候选数"] > 100000
     assert not result["道路"][key]["点号列"]
     assert any("同侧过密" in msg for msg in result["待核"])
+    assert [msg for msg in result["待核"] if "采用实测净宽" in msg] == [
+        f"{accepted} 采用实测净宽 6 米，中心线位置仍需核对"
+    ]
 
 
 @pytest.mark.parametrize("width, mode, count", [(9.99, "交错", 0), (10, "双侧", 18), (10.01, "双侧", 18)])
