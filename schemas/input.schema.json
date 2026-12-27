@@ -499,6 +499,9 @@
                 "exclusiveMinimum": 0,
                 "maximum": 50
               },
+              "视线内核复核": {
+                "type": "boolean"
+              },
               "采样步长_米": {
                 "type": "number",
                 "exclusiveMinimum": 0

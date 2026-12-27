@@ -5,6 +5,7 @@ import math
 import struct
 import sys
 from array import array
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -69,11 +70,12 @@ def _compile(wasm):
 atexit.register(_compile.cache_clear)
 
 
-def _run(data, n, count=None, *, junction=None):
+@contextmanager
+def _instance(path, fuel):
     import wasmtime
 
     # Check the packaged artifact even after a previous successful call.
-    with _WASM.open("rb") as f:
+    with path.open("rb") as f:
         wasm = f.read(1_048_577)
     if len(wasm) > 1_048_576 or not wasm.startswith(b"\x00asm"):
         raise RuntimeError(_UNAVAILABLE)
@@ -81,10 +83,15 @@ def _run(data, n, count=None, *, junction=None):
     # Immutable compiled module only. Fresh memory and instruction allowance per call.
     with wasmtime.Store(engine) as store:
         store.set_limits(memory_size=4_194_304, instances=1, memories=1)
-        store.set_fuel(1_500_000_000)
+        store.set_fuel(fuel)
         api = wasmtime.Instance(store, module, []).exports(store)
         if api["scope_abi"](store) != _ABI:
             raise RuntimeError(_UNAVAILABLE)
+        yield store, api
+
+
+def _run(data, n, count=None, *, junction=None):
+    with _instance(_WASM, 1_500_000_000) as (store, api):
         memory = api["memory"]
         if data:
             if sys.byteorder != "little":

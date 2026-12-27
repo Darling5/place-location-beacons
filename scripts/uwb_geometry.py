@@ -130,10 +130,12 @@ def _visible_batch(pairs, by_height, limit):
     return clear
 
 
-def visibility_groups(probes, positions, objects, limit, *, batch_size=4096):
+def visibility_groups(probes, positions, objects, limit, *, batch_size=4096, report=None):
     """Yield station indices for each probe, bounding temporary storage by ray count."""
     if batch_size < 1:
         raise ValueError("射线批量必须为正")
+    if report is not None:
+        report.update({"视线数": 0, "一致数": 0, "差异数": 0, "回退批次": 0, "回退原因": []})
     if not positions:
         for _ in probes:
             yield ()
@@ -141,12 +143,21 @@ def visibility_groups(probes, positions, objects, limit, *, batch_size=4096):
     by_height = {}
     for shape, base, top in objects:
         by_height.setdefault((base, top), []).append(shape)
+    if report is not None:
+        if __package__:
+            from . import uwb_kernel
+        else:
+            import uwb_kernel
+        packet = uwb_kernel.packet(by_height)
     # Flatten lazily so even a single probe with many candidates can span batches.
     pairs = ((p, q) for p in probes for q in positions)
     group = []
     index = 0
     while batch := list(itertools.islice(pairs, batch_size)):
-        for clear in _visible_batch(batch, by_height, limit):
+        reference = _visible_batch(batch, by_height, limit)
+        if report is not None:
+            reference = uwb_kernel.checked(batch, packet, limit, reference, report)
+        for clear in reference:
             if clear:
                 group.append(index)
             index += 1

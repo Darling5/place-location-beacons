@@ -2,8 +2,10 @@
 //! Input f64 words: point pairs, followed by each [mode, count, x1, y1, ...].
 //! Output bytes in input order: 0 keep, 1 outside the union, 2 excluded.
 use core::cmp::Ordering;
+mod field;
 mod junction;
 mod levels;
+mod rays;
 
 const MAX_POINTS: usize = 50_000;
 const MAX_RINGS: usize = 64;

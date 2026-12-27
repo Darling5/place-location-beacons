@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+import itertools
 import json
 import math
 from pathlib import Path
@@ -77,6 +78,20 @@ def changeover(stairs, registry, issues):
     return required
 
 
+def single_loss(coverage, stations, chosen, mode, dim):
+    """Reuse each visibility group. A surviving proof still covers its entire group."""
+    indices = {stations[i].key: i for i in chosen}
+    counts = dict.fromkeys(indices, 0)
+    for group in coverage:
+        for lost in group["几何依据"]["基站"]:
+            active = [indices[key] for key in group["可视基站"] if key != lost]
+            # Stop as soon as one valid witness remains. Do not recompute visibility.
+            if not any(witness(ids, stations, mode, dim)
+                       for ids in itertools.combinations(active, dim + 1)):
+                counts[lost] += len(group["检查点_米"])
+    return [{"失效站": key, "缺有效几何组合的检查点数": n} for key, n in counts.items()]
+
+
 def solve_zone(zone, objects, forced, audit):
     label = zone["名称"]
     mode = zone["定位模式"]
@@ -116,13 +131,18 @@ def solve_zone(zone, objects, forced, audit):
         records[key] = item
     probes = samples(zone)
     groups = defaultdict(list)
+    compare = zone.get("视线内核复核", False)
+    if type(compare) is not bool:
+        raise ValueError("视线内核复核必须是布尔值")
+    report = {} if compare and not audit else None
     if audit:
         # Keep independent scalar checks for explicit audits and synchronization.
         for p in probes:
             group = tuple(i for i, s in enumerate(stations) if visible(p, s.pos, objects, limit))
             groups[group].append(p)
     else:
-        rows = visibility_groups(probes, [s.pos for s in stations], objects, limit)
+        opts = {"report": report} if report is not None else {}
+        rows = visibility_groups(probes, [s.pos for s in stations], objects, limit, **opts)
         for p, group in zip(probes, rows, strict=True):
             groups[group].append(p)
     try:
@@ -193,6 +213,8 @@ def solve_zone(zone, objects, forced, audit):
         "采样点数": len(probes),
         "最少可视数": min(len(c["可视基站"]) for c in coverage),
         "采样分组": coverage,
+        **({"视线复核": report} if report is not None else {}),
+        "单站失效几何复核": single_loss(coverage, stations, chosen, mode, dim),
         "排除候选": rejected,
         "待核": issues,
     }
