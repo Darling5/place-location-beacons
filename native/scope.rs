@@ -3,6 +3,7 @@
 //! Output bytes in input order: 0 keep, 1 outside the union, 2 excluded.
 use core::cmp::Ordering;
 mod junction;
+mod levels;
 
 const MAX_POINTS: usize = 50_000;
 const MAX_RINGS: usize = 64;

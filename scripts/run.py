@@ -190,6 +190,12 @@ def summary(mode, result):
         return f"{result['操作']} {result['基站总数']} 台，按采样点验证，现场视距及同步待实测。"
     if not result["初排点数"]:
         return "未形成可用点列，请先核对待核道路。"
+    if "换层复核" in result:
+        report = result["换层复核"]
+        if report["引擎"]:
+            candidates = sum(bool(p["角色候选"]) for p in report["点位"])
+            return f"初排 {result['初排点数']} 个，含换层候选 {candidates} 个，未自动启用。"
+        return f"初排 {result['初排点数']} 个，换层复核未完成，保留原点位。"
     return f"初排 {result['初排点数']} 个，待核道路不计入安装数量。"
 
 

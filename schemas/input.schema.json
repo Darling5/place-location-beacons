@@ -986,6 +986,9 @@
         "路口联合初排": {
           "type": "boolean"
         },
+        "图单位草稿": {
+          "type": "boolean"
+        },
         "实测净宽_米": {
           "type": "object",
           "additionalProperties": {

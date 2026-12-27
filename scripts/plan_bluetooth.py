@@ -51,6 +51,31 @@ def continuous_roads(records):
         yield pending
 
 
+def _review_levels(data, issues):
+    """Add optional diagnostics without assigning a role to a saved site."""
+    try:
+        if __package__:
+            from .levels import review
+        else:
+            from levels import review
+        report = review(data)
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        detail = str(exc) if isinstance(exc, ValueError) else "换层复核组件不可用"
+        warning = f"{detail}，保留已有点位，换层角色需人工核实。"
+        issues.append(warning)
+        return {"引擎": None, "分层": [], "点位": [], "楼梯": [], "待核": [warning],
+                "自动启用": False, "自动计量": False}
+    for layer in report["分层"]:
+        if layer["待核"]:
+            issues.append(f"{layer['装置']} / {layer['楼层']}　" + "、".join(layer["待核"]))
+    for edge in report["楼梯"]:
+        if not edge["配对候选"]:
+            issues.append(f"{edge['下口']} / {edge['上口']}　" + "、".join(edge["待核"]))
+    if any(row["待核"] for row in report["点位"]):
+        issues.append("换层角色或走测资料待核，逐点说明见换层复核。")
+    return report
+
+
 def survey(data, *, roads_first=False):
     issues, sites, coords, roads = [], {}, {}, {}
     floors = set()
@@ -59,9 +84,6 @@ def survey(data, *, roads_first=False):
         if not asset or not level:
             raise ValueError("缺少装置或楼层")
         floors.add((asset, level))
-    for asset, _ in sorted(floors):
-        if (asset, "1") not in floors and f"{asset} 缺一层资料" not in issues:
-            issues.append(f"{asset} 缺一层资料")
 
     def add(p):
         key, pt = str(p["点号"]), xy(p["坐标_米"])
@@ -158,12 +180,6 @@ def survey(data, *, roads_first=False):
         ]
         if any(len(m) != 1 for m in matches) or len({m[0] for m in matches}) != len(keys):
             issues.append(f"{name} 拐角漏装、重合或匹配不唯一")
-    for layer in sorted(floors):
-        roles = Counter(p.get("换层") for p in sites.values() if p["分图"] == layer)
-        if not roles["中部"]:
-            issues.append(f"{layer[0]} {layer[1]}层 缺中部换层候选")
-        if not (roles["上口"] or roles["下口"]):
-            issues.append(f"{layer[0]} {layer[1]}层 缺楼梯口换层候选")
     paired = set()
     for stair in data.get("楼梯", []):
         low, high = stair["下口"], stair["上口"]
@@ -181,6 +197,19 @@ def survey(data, *, roads_first=False):
     for k, p in sites.items():
         if p.get("换层") in ("上口", "下口") and k not in paired:
             issues.append(f"{k} 未配对楼梯上下口")
+    review = _review_levels(data, issues) if floors or data.get("楼梯") else None
+    candidates = {p["点号"] for p in review["点位"] if p["角色候选"]} if review else set()
+    if review and not review["引擎"]:
+        # Preserve the pre-S04 advisory checks when the binary is unavailable.
+        for asset in sorted({name for name, _ in floors}):
+            if (asset, "1") not in floors:
+                issues.append(f"{asset} 缺一层资料")
+        for layer in sorted(floors):
+            roles = Counter(p.get("换层") for p in sites.values() if p["分图"] == layer)
+            if not roles["中部"]:
+                issues.append(f"{layer[0]} {layer[1]}层 缺中部换层候选")
+            if not (roles["上口"] or roles["下口"]):
+                issues.append(f"{layer[0]} {layer[1]}层 缺楼梯口换层候选")
     if not sites and not issues:
         raise ValueError("无点位或道路")
     views = []
@@ -200,7 +229,7 @@ def survey(data, *, roads_first=False):
                     "编号": len(refs) + 1,
                     "点号": key,
                     "类别": site["类别"],
-                    "换层候选": bool(site.get("换层")),
+                    "换层候选": key in candidates,
                     "横坐标像素": x0 + x * ppm,
                     "纵坐标像素": y0 - y * ppm,
                 }
@@ -232,6 +261,7 @@ def survey(data, *, roads_first=False):
     for view in views:
         view["复核说明"] = f"初排，项目待核 {len(issues)} 项，详见实测计划。"
     return {
+        **({"换层复核": review} if review else {}),
         "分图预览": views,
         "状态": "待核" if issues else "已核所填项目",
         "待核": issues,

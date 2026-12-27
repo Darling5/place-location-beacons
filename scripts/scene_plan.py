@@ -20,6 +20,7 @@ if __package__:
     from .render_preview import font, render
     from .road_conflicts import road_conflicts, survey_road
     from .joint_plan import batches as junction_batches, edge_review
+    from .unit_draft import references
     from .plan_bluetooth import survey
     from .plan_uwb import plan
 else:
@@ -32,6 +33,7 @@ else:
     from render_preview import font, render
     from road_conflicts import road_conflicts, survey_road
     from joint_plan import batches as junction_batches, edge_review
+    from unit_draft import references
     from plan_bluetooth import survey
     from plan_uwb import plan
 
@@ -212,6 +214,8 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
     opts = deepcopy(opts)
     settings = opts.pop("场景", {})
     validate("场景", settings)
+    if settings.get("图单位草稿") and (task != "BL" or settings.get("室内建筑")):
+        raise ValueError("图单位草稿仅用于蓝牙道路参考")
     if "规划" in opts and task != "UWB":
         raise ValueError("内测仅 UWB 接受规划字段，蓝牙按场景编号选择范围")
     if task != "BL" and set(settings) & {"室内建筑", "装置", "实测净宽_米", "路口联合初排"}:
@@ -324,6 +328,13 @@ def scene_workflow(path, opts, task, page, dpi, media=None, *, cad_opener=None):
             "答复": f"识图｜内测待核｜候选 {counts}。"
             + ("请核对编号与范围。" if unit else "缺少可靠比例，暂不布点。"),
         }
+    if not unit and settings.get("图单位草稿"):
+        refs, notes = references(keep["道路"][:200], scene)
+        return {
+            **meta, "任务": task, "状态": "待核", "数量": None, "自动计量": False,
+            "图单位草稿": refs, "待核": issues + notes,
+            "答复": f"图单位草稿｜路缘参考 {len(refs)} 处。请标定后重新初排，暂不计量。",
+        }
     if not unit:
         raise InputError(
             "SCALE", "标定", sheet["比例"]["说明"] if sheet else "缺少可靠比例，请先识图并提供实测标定"
@@ -412,6 +423,20 @@ def export_scene(media, r, base, proof, ids):
     if base:
         image.save(base)
     if not proof:
+        return
+    if "图单位草稿" in r:
+        x0, y0, scale = media["transform"]
+        preview = image.convert("RGB")
+        draw = ImageDraw.Draw(preview)
+        for ref in r["图单位草稿"]:
+            a, b = ref["坐标"]
+            x, y = x0 + scale * a, y0 - scale * b
+            draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill="#bc530a", outline="white")
+            if ids:
+                draw.text((x + 6, y), ref["点号"], fill="#782f00", font=font(13))
+        draw.rectangle((0, 0, 275, 28), fill="white")
+        draw.text((6, 4), "图单位草稿 · 未标定 · 不计量", fill="#782f00", font=font(16))
+        preview.save(proof)
         return
     if r["任务"] != "识图":
         if not r["数量"] or not r["分图预览"]:

@@ -196,7 +196,7 @@ class Detector:
                         kind == "道路",
                         "道路图层与平行边线" if kind == "道路" else "平行边线，仅作候选",
                         净宽=round(width, 7),
-                        **({"路缘_米": edges} if self.metric else {}),
+                        **{("路缘_米" if self.metric else "路缘_图单位"): edges},
                     )
             if kind in ("建筑", "墙线"):
                 for poly in polygonize([LineString(seg) for seg, _ in items]):
