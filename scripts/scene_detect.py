@@ -11,8 +11,10 @@ from shapely import LineString, Polygon, Point, STRtree
 from shapely.ops import polygonize
 
 if __package__:
+    from .curb_candidates import candidates as curb_candidates
     from .image_features import ocr_words
 else:
+    from curb_candidates import candidates as curb_candidates
     from image_features import ocr_words
 
 
@@ -39,17 +41,22 @@ def floor_key(s):
 
 
 def category(name):
-    if EXCLUDE.search(name):
+    if EXCLUDE.search(name) or re.search(
+        r"管架|管沟|架空管|燃气管|输油管|桥架|电力线|PIPING|SEWER|CONDUIT|(?<![A-Z])DUCT", name, re.I
+    ):
         return "排除"
+    if re.search(NAMES["建筑"], name, re.I) and re.search(NAMES["道路"], name, re.I):
+        return "建筑"
     return next((k for k, v in NAMES.items() if re.search(v, name, re.I)), "候选")
 
 
-def pair_edges(lines, metric, *, provenance=False):
+def pair_edges(lines, metric, *, provenance=False, discard_ties=False):
     """Require reciprocal nearest partners within one source layer. Clip to overlap."""
     if len(lines) < 2:
         return
     tree = STRtree([LineString(t[0]) for t in lines])
     winners = {}
+    ties = set()
     for i, ((p, q), src) in enumerate(lines):
         length = math.dist(p, q)
         if length <= 0 or metric and length < 8:
@@ -87,10 +94,16 @@ def pair_edges(lines, metric, *, provenance=False):
                 return [p[0] + s * ux + nx * (d + e) / 4, p[1] + s * uy + ny * (d + e) / 4]
 
             score = (round(width, 6), -overlap, j)
+            if discard_ties and i in winners:
+                best = winners[i][0]
+                if score[0] == best[0] and abs(score[1] - best[1]) <= 1e-6:
+                    ties.add(i)
+                elif score < best:
+                    ties.discard(i)
             if i not in winners or score < winners[i][0]:
                 winners[i] = (score, j, [at(lo), at(hi)], width)
     for i, (_, j, pts, width) in winners.items():
-        if j > i and j in winners and winners[j][1] == i:
+        if j > i and j in winners and winners[j][1] == i and i not in ties and j not in ties:
             result = (pts, width, [lines[i][1], lines[j][1]])
             if provenance:
                 yield (*result, [list(p) for p in (*lines[i][0], *lines[j][0])])
@@ -105,6 +118,7 @@ class Detector:
         self.notes = Counter()
         self.lines = defaultdict(list)
         self.mixed_edges = defaultdict(list)
+        self.arcs = defaultdict(list)
         self.texts = []
         self.background = []
         self.seen = set()
@@ -185,8 +199,36 @@ class Detector:
             "建筑图层闭合边界" if kind == "建筑" else "闭合区域，可能是房间、设备或图框",
         )
 
+    def _cad_roads(self, items, *, arcs=False):
+        try:
+            for pts, src, why, metadata in curb_candidates(items, arcs=arcs):
+                pending = metadata.get("路缘待核")
+                if pending:
+                    self.notes[pending] += 1
+                self.add("道路", pts, src, not pending, why, **metadata)
+        except (ValueError, OverflowError):
+            self.notes["路缘过密或坐标超限，需分区核验"] += 1
+        except RuntimeError:
+            self.notes["路缘组件不可用，断线、变宽、曲线需另核"] += 1
+            if arcs:
+                return
+            # Legacy installation. Only exact, independent straight pairs
+            # can keep their previous grade without variable-width checks.
+            for pts, width, src, edges in pair_edges(items, True, provenance=True, discard_ties=True):
+                a, b, c, d = edges
+                delta = abs((b[0]-a[0]) * (c[1]-d[1]) - (b[1]-a[1]) * (c[0]-d[0]))
+                if delta > 1e-7 * math.dist(a, b):
+                    continue
+                self.add(
+                    "道路", pts, src, True, "道路图层与平行边线",
+                    净宽=round(width, 7), 路缘_米=edges,
+                )
+
     def finish(self):
         for (layer, kind), items in self.lines.items():
+            if kind == "道路" and self.metric:
+                self._cad_roads(items)
+                continue
             if kind == "道路" or kind == "候选" and self.metric:
                 for pts, width, src, edges in pair_edges(items, self.metric, provenance=True):
                     self.add(
@@ -208,6 +250,8 @@ class Detector:
                 continue
             tree = STRtree([p for p, s in labels])
             for row in self.data[name]:
+                if row.get("路缘待核"):
+                    continue
                 shape = (
                     Polygon(row["坐标"])
                     if name == "建筑"
@@ -228,6 +272,8 @@ class Detector:
                         "道路", pts, sources, False, "含弧折线中的直段配对，需确认道路和净宽",
                         净宽=round(width, 7),
                     )
+        for arcs in self.arcs.values():
+            self._cad_roads(arcs, arcs=True)
         # A wall and a facade inside the same identified building are not a street.
         buildings = [Polygon(r["坐标"]) for r in self.data["建筑"] if r["等级"] == "较强"]
         if buildings:
@@ -252,7 +298,7 @@ class Detector:
                         continue
                     ids = [roads[k]["编号"] for k in (i, j)]
                     tips = sum(
-                        min(Point(p).distance(cross) for p in roads[k]["坐标"]) <= roads[k]["净宽"] / 2
+                        min(Point(roads[k]["坐标"][n]).distance(cross) for n in (0, -1)) <= roads[k]["净宽"] / 2
                         for k in (i, j)
                     )
                     self.add(
@@ -273,6 +319,16 @@ def cad_features(doc, space, scale):
     layers = {l.dxf.name for l in doc.layers if l.is_off() or l.is_frozen()}
     count = 0
     checked_layers = set()
+
+    def arc(e, layer, src):
+        if tuple(e.dxf.extrusion) != (0, 0, 1):
+            return
+        center = e.dxf.center
+        start = e.dxf.start_angle % 360
+        sweep = (e.dxf.end_angle - start) % 360
+        d.arcs[layer, round(center.z * unit, 6)].append(
+            ([center.x * unit, center.y * unit, e.dxf.radius * unit, start, sweep], src)
+        )
 
     def visit(e, parent="", path="", depth=0):
         nonlocal count
@@ -313,6 +369,10 @@ def cad_features(doc, space, scale):
             d.label(e.plain_text(), xy(e.dxf.insert), [src], cad_layer=layer)
             return
         kind = category(layer)
+        if typ == "ARC" and kind == "道路" and scale:
+            arc(e, layer, src)
+            d.notes["圆弧仅核对同心路缘，需分段确认"] += 1
+            return
         if typ == "LINE":
             verts = [e.dxf.start, e.dxf.end]
             closed = False
@@ -324,6 +384,10 @@ def cad_features(doc, space, scale):
                 verts = list(e.vertices_in_wcs())
                 bulges = [v[0] for v in e.get_points("b")]
                 if len({round(p.z, 6) for p in verts}) == 1:
+                    if kind == "道路":
+                        for part in e.virtual_entities():
+                            if part.dxftype() == "ARC":
+                                arc(part, layer, src)
                     for (a, b), bulge in zip(pairwise(verts), bulges):
                         if bulge != 0:
                             continue
@@ -332,7 +396,8 @@ def cad_features(doc, space, scale):
                             continue
                         if len(d.background) < 50000:
                             d.background.append([p, q])
-                        d.mixed_edges[layer, kind].append(([p, q], src))
+                        key = (layer, round(a.z * unit, 6)) if kind == "道路" else layer
+                        d.mixed_edges[key, kind].append(([p, q], src))
                 d.notes["含弧折线只复核直段，弧段未纳入"] += 1
                 return
             if typ == "POLYLINE" and not e.is_2d_polyline or e.has_arc:
@@ -363,8 +428,12 @@ def cad_features(doc, space, scale):
             d.outline(pts, [src, layer], kind)
         if kind == "候选" and (closed or not scale):
             return
+        if kind == "道路" and scale:
+            layer = (layer, round(verts[0].z * unit, 6))
         for p, q in pairwise(pts + pts[: int(closed)]):
-            if p == q or scale and kind in ("候选", "道路") and math.dist(p, q) < 8:
+            if p == q or scale and (
+                kind == "候选" and math.dist(p, q) < 8 or kind == "道路" and math.dist(p, q) < 1
+            ):
                 continue
             d.lines[layer, kind].append(([p, q], ("闭合" if closed and kind == "道路" else "") + src))
 

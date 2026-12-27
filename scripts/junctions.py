@@ -137,6 +137,7 @@ def solve(rows, *, blocked=(), regions=()):
         or not isinstance(r.get("编号"), str)
         or not r["编号"].strip()
         or not isinstance(r.get("坐标"), (list, tuple))
+        or r.get("路缘待核")
         or "净宽" not in r
         for r in rows
     ):

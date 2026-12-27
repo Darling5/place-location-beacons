@@ -17,17 +17,25 @@ else:
 
 def edge_review(rows, measured=()):
     """Recheck actual edge pairs in one Rust call, preserving the original order."""
-    paired = [r for r in rows if "路缘_米" in r]
+    rejected = {r["编号"]: r["编号"] + " " + r["路缘待核"] for r in rows if r.get("路缘待核")}
+    paired = [r for r in rows if "路缘_米" in r and not r.get("路缘待核")]
     if not paired:
-        return {}
-    checks = check_edges([r["路缘_米"] for r in paired])
-    rejected = {}
-    for r, check in zip(paired, checks, strict=True):
+        return rejected
+    # Keep the same local frame as the detector for projected survey coordinates.
+    origins = [r["路缘_米"][0] for r in paired]
+    checks = check_edges([
+        [[x - ox, y - oy] for x, y in r["路缘_米"]]
+        for r, (ox, oy) in zip(paired, origins, strict=True)
+    ])
+    for r, check, (ox, oy) in zip(paired, checks, origins, strict=True):
         key = r["编号"]
         if (
             check is None
             or (key not in measured and abs(check["width"] - r["净宽"]) > 1e-6)
-            or any(math.dist(a, b) > 1e-6 for a, b in zip(check["center"], r["坐标"], strict=True))
+            or any(
+                math.dist((x + ox, y + oy), b) > 1e-6
+                for (x, y), b in zip(check["center"], r["坐标"], strict=True)
+            )
         ):
             rejected[key] = f"{key} 路缘配对与道路候选不一致，需核实中心线和净宽"
     return rejected
@@ -97,6 +105,10 @@ def batches(
         if key not in chosen:
             continue
         r = chosen[key]
+        if r.get("路缘待核") or any(abs(n) > 1e7 for xy in r["坐标"] for n in xy):
+            # The independent curb check uses local offsets. The junction
+            # solver still addresses the entire scene in one metric frame.
+            continue
         if key not in measured:
             if r.get("等级") != "较强":
                 continue

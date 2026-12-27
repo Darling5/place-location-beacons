@@ -474,7 +474,7 @@ def export_scene(media, r, base, proof, ids):
                 pts.append(pts[0])
             if len(pts) > 1:
                 draw.line(pts, fill=color, width=max(2, size // 6))
-            x, y = pts[0] if name != "道路" else tuple((a + b) / 2 for a, b in zip(*pts))
+            x, y = pts[0] if name != "道路" else LineString(pts).interpolate(0.5, normalized=True).coords[0]
             draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=color)
             label = row["编号"] + ("?" if row["等级"] != "较强" else "") + row.get("楼层", "")
             width = draw.textlength(label, font=font(size)) + 12

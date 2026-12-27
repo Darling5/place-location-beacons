@@ -81,6 +81,9 @@ def road_conflicts(rows, junctions, obstacles=(), *, zone=None, uncertainty=None
             continue
         area = line.buffer(width / 2, cap_style="flat")
         areas.append(area)
+        if r.get("路缘待核"):
+            problems[key] = key + " " + r["路缘待核"]
+            continue
         if key in at_junction:
             problems[key] = key + " 涉及路口，需分段核实拐角"
             continue
