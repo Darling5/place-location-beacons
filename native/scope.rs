@@ -7,6 +7,7 @@ mod field;
 mod junction;
 mod levels;
 mod rays;
+mod spacing;
 
 const MAX_POINTS: usize = 50_000;
 const MAX_RINGS: usize = 64;

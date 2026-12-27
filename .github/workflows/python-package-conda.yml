@@ -48,4 +48,4 @@ jobs:
     - run: python native/build.py
     - run: python -m pip install wasmtime==51.0.0 pytest numpy "scipy>=1.9" "shapely>=2" Pillow "opencv-python-headless>=4.10"
     - run: python scripts/scope_check.py native/sample.json
-    - run: python -m pytest tests/test_scope_cli.py tests/test_scope_crosscheck.py tests/test_joint_plan.py tests/test_junctions.py tests/test_levels.py tests/test_field_kernel.py tests/test_uwb_kernel.py tests/test_uwb_speed.py -q
+    - run: python -m pytest tests/test_scope_cli.py tests/test_scope_crosscheck.py tests/test_joint_plan.py tests/test_junctions.py tests/test_levels.py tests/test_field_kernel.py tests/test_uwb_kernel.py tests/test_uwb_speed.py tests/test_spacing_kernel.py -q
